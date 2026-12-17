@@ -165,6 +165,24 @@
         }
       }
     },
+    "doppelt": {
+      "name": "Gleiche Kassenzettel",
+      "description": "Kassenzettel mit gleichem Laden, Tag und Betrag: einen behalten (die anderen zählen nicht mehr mit) oder als verschiedene Einkäufe merken.",
+      "fields": {
+        "ids": {
+          "name": "Kassenzettel",
+          "description": "Kennungen der gleichen Kassenzettel (Liste)."
+        },
+        "aktion": {
+          "name": "Aktion",
+          "description": "behalten oder verschieden."
+        },
+        "behalten": {
+          "name": "Behalten",
+          "description": "Kennung des Kassenzettels, der bleibt (bei behalten)."
+        }
+      }
+    },
     "konto_zuordnung": {
       "name": "Kategorie im Konto",
       "description": "In welche Kategorie von peBs Kontoauszüge eine Kategorie der Positionen fällt.",

@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "pebs_einkaeufe"
 NAME: Final = "peBs Einkäufe"
-VERSION: Final = "1.1.0"
+VERSION: Final = "1.2.0"
 
 SPEICHER_SCHLUESSEL: Final = DOMAIN
 SPEICHER_VERSION: Final = 1
@@ -40,6 +40,7 @@ DIENST_AKTUALISIEREN: Final = "aktualisieren"
 DIENST_KATEGORIEN: Final = "kategorien"
 DIENST_BONS: Final = "bons"
 DIENST_PERSONEN: Final = "personen"  # ab 1.1.0: Artikel je Person für peBs Kostenaufstellung
+DIENST_DOPPELT: Final = "doppelt"  # ab 1.2.0: gleiche Kassenzettel – einen behalten oder verschiedene Einkäufe
 DIENST_POSITION: Final = "position"
 DIENST_PRODUKT: Final = "produkt"
 DIENST_BON: Final = "bon"
@@ -49,8 +50,8 @@ DIENST_NACHHOLEN: Final = "nachholen"
 DIENST_ASSISTENT_OFFEN: Final = "assistent_offen"
 DIENST_ASSISTENT_ENTSCHEIDEN: Final = "assistent_entscheiden"
 DIENSTE: Final = (DIENST_DATEN, DIENST_AKTUALISIEREN, DIENST_KATEGORIEN, DIENST_BONS, DIENST_PERSONEN, DIENST_POSITION,
-                  DIENST_PRODUKT, DIENST_BON, DIENST_KONTO, DIENST_NACHLESEN, DIENST_NACHHOLEN, DIENST_ASSISTENT_OFFEN,
-                  DIENST_ASSISTENT_ENTSCHEIDEN)
+                  DIENST_PRODUKT, DIENST_BON, DIENST_DOPPELT, DIENST_KONTO, DIENST_NACHLESEN, DIENST_NACHHOLEN,
+                  DIENST_ASSISTENT_OFFEN, DIENST_ASSISTENT_ENTSCHEIDEN)
 NUR_ANTWORT: Final = (DIENST_DATEN, DIENST_KATEGORIEN, DIENST_BONS, DIENST_PERSONEN, DIENST_ASSISTENT_OFFEN)
 
 # Kategorien der Positionen. Kennungen nie ändern (stehen in Produkten, Korrekturen und bei Claude); neue hinten vor
@@ -139,6 +140,7 @@ ZAHLARTEN: Final = ("karte", "bar", "gutschein", "sonstiges")
 
 MAX_POSITIONEN: Final = 200  # je Bon
 SUMME_TOLERANZ: Final = 0.05  # € – darüber stimmt die Summe der Positionen nicht mit dem Bon überein
+DOPPELT_MINUTEN: Final = 15  # ab 1.2.0: gleiche Bons mit Uhrzeit höchstens so weit auseinander (Papierbon und eBon)
 ZU_ENTSCHEIDEN_MAX: Final = 40
 NACHHOLEN_JE_LAUF: Final = 6  # ältere Kassenzettel aus Paperless, die Claude je Lauf liest
 DOKUMENTTYP_STANDARD: Final = "Kassenzettel"

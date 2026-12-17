@@ -226,3 +226,51 @@ def test_artikel_je_person_fuer_die_kostenaufstellung():
     assert liste["d2"]["karte"] == 5.07 and liste["d2"]["summe"] == 7.07
     # ab einem Tag
     assert [b["id"] for b in logik.personen_fuer_kosten(alle, "2026-01-01")] == ["d2"]
+
+
+def test_doppelte_kassenzettel():
+    """Ab 1.2.0: gleicher Laden, Tag und Betrag – Papierbon und eBon desselben Einkaufs."""
+    sp = _sp()
+    # derselbe Einkauf noch einmal als eBon (andere Schreibweise des Ladens, Uhrzeit 3 Minuten später, ein Artikel
+    # zu wenig gelesen) und als nachgeholter Scan ohne Uhrzeit
+    ebon = copy.deepcopy(BON_A)
+    ebon.update(haendler="REWE", uhrzeit="18:08", positionen=ebon["positionen"][:-2])
+    assert logik.bon_uebernehmen(sp, "d9", ebon, {"quelle": "assistent", "dok": "d9"})[0] == "neu"
+    scan = copy.deepcopy(BON_A)
+    scan.pop("uhrzeit")
+    assert logik.bon_uebernehmen(sp, "p77", scan, {"quelle": "lesen", "paperless_id": 77})[0] == "neu"
+    # anderer Einkauf am selben Tag mit gleichem Betrag, aber zwei Stunden später: nicht doppelt
+    spaeter = copy.deepcopy(BON_A)
+    spaeter["uhrzeit"] = "20:15"
+    assert logik.bon_uebernehmen(sp, "d8", spaeter, {"quelle": "assistent", "dok": "d8"})[0] == "neu"
+    alle = logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT)
+    gruppen = logik.doppelte_finden(sp, alle)
+    ids = [[b["id"] for b in g] for g in gruppen]
+    # Vorschlag zuerst: Summe stimmt, die meisten Artikel, aus dem Assistenten (vor dem nachgeholten Scan)
+    assert ids == [["d1", "p77", "d9"]] or ids == [["d1", "d9", "p77"]]
+    assert ids[0][0] == "d1"
+    e = logik.entscheidungen(sp, alle)
+    assert len(e["doppelt"]) == 1 and e["anzahl"] >= 1
+    eintrag = e["doppelt"][0]
+    assert eintrag["id"] == "doppelt:d1,d9,p77" and len(eintrag["details"]) == 3
+    assert eintrag["details"][0]["id"] == "doppelt:d1,d9,p77#d1"
+    # verschiedene Einkäufe: fragt nicht mehr – der Scan ohne Uhrzeit könnte aber auch der spätere Einkauf sein
+    assert logik.doppelt_entscheiden(sp, ["d1", "d9", "p77"], "verschieden", zeit="2026-12-17T22:00")["ok"]
+    rest = logik.doppelte_finden(sp, logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT))
+    assert [[b["id"] for b in g] for g in rest] == [["d8", "p77"]]
+    assert logik.doppelt_entscheiden(sp, ["d8", "p77"], "verschieden", zeit="2026-12-17T22:01")["ok"]
+    assert logik.doppelte_finden(sp, logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT)) == []
+    # wieder offen: einen behalten – die anderen zählen nicht mehr mit, gemerkt mit doppelt_von
+    sp["verschieden"].clear()
+    sp["verschieden"]["d8|p77"] = {"zeit": ""}
+    erg = logik.doppelt_entscheiden(sp, ["d1", "d9", "p77"], "behalten", behalten="d9")
+    assert erg["ok"] and "2 doppelten" in erg["text"]
+    alle = logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT)
+    nach = {b["id"]: b for b in alle}
+    assert not nach["d9"]["aus"] and nach["d1"]["aus"] and nach["d1"]["doppelt_von"] == "d9"
+    assert nach["p77"]["doppelt_von"] == "d9" and logik.doppelte_finden(sp, alle) == []
+    # wieder mitzählen nimmt auch die Markierung weg
+    assert logik.bon_aendern(sp, "d1", {"aus": False})["ok"]
+    assert "doppelt_von" not in sp["hand"].get("d1", {})
+    assert not logik.doppelt_entscheiden(sp, ["d1"], "behalten", behalten="d1")["ok"]
+    assert not logik.doppelt_entscheiden(sp, ["d1", "d9"], "behalten", behalten="d3")["ok"]

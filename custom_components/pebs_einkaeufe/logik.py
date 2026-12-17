@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 import hashlib
+from itertools import combinations
 import math
 import re
 from typing import Any
@@ -29,6 +30,7 @@ from .const import (
     KONTO_STANDARD,
     KONTO_UNTER_NICHT,
     MAX_POSITIONEN,
+    DOPPELT_MINUTEN,
     SUMME_TOLERANZ,
     TYPEN,
     ZAHLARTEN,
@@ -288,7 +290,7 @@ def summe_pruefen(bon: dict[str, Any]) -> dict[str, Any]:
 
 def speicher_leer() -> dict[str, Any]:
     return {"bons": {}, "hand": {}, "produkte": {}, "zuordnungen": {}, "kat_konto": {}, "einstellungen": {},
-            "nachholen": {}, "lesen": {}, "buchungen": {}, "entschieden": {}}
+            "nachholen": {}, "lesen": {}, "buchungen": {}, "entschieden": {}, "verschieden": {}}
 
 
 def speicher_sauber(roh: Any) -> dict[str, Any]:
@@ -555,6 +557,7 @@ def bon_aufbereiten(bon_id: str, sp: dict[str, Any], *, konto_namen: list[str] |
         "positionen": aus_pos, "anzahl": sum(1 for q in aus_pos if q["typ"] == "ware"),
         "pruefung": pruefung, "sicherheit": bon.get("sicherheit") or "", "hinweis": bon.get("hinweis") or "",
         "person": bon_person, "aus": bool(hand_bon.get("aus")), "summe_ok": bool(hand_bon.get("summe_ok")),
+        "doppelt_von": str(hand_bon.get("doppelt_von") or "") if hand_bon.get("aus") else "",
         "notiz": hand_bon.get("notiz") or "", "stand": bon.get("stand") or "",
         "aufteilung": [{"kategorie": k, "betrag": r2(v)} for k, v in sorted(je_konto.items(), key=lambda x: -x[1])
                        if abs(v) >= 0.005],
@@ -856,7 +859,8 @@ def _kategorie_optionen() -> list[dict[str, str]]:
 
 def entscheidungen(sp: dict[str, Any], bons: list[dict[str, Any]], *, lesen_moeglich: bool = True,
                    pfad: str = "") -> dict[str, Any]:
-    """Einträge für „Zu entscheiden“: Bons, deren Summe nicht stimmt, und Produkte ohne Kategorie."""
+    """Einträge für „Zu entscheiden“: Bons, deren Summe nicht stimmt, Produkte ohne Kategorie und (ab 1.2.0)
+    Kassenzettel, die wohl doppelt da sind."""
     summe_falsch = []
     for b in bons:
         if b["aus"] or b["summe_ok"] or b["pruefung"]["stimmt"]:
@@ -916,8 +920,124 @@ def entscheidungen(sp: dict[str, Any], bons: list[dict[str, Any]], *, lesen_moeg
         })
     kat_offen.sort(key=lambda x: x["datum"], reverse=True)
     summe_falsch.sort(key=lambda x: x["datum"], reverse=True)
+    doppelt = [_doppelt_eintrag(g) for g in doppelte_finden(sp, bons)]
     return {"summe": summe_falsch[:ZU_ENTSCHEIDEN_MAX], "kategorie": kat_offen[:ZU_ENTSCHEIDEN_MAX],
-            "anzahl": len(summe_falsch) + len(kat_offen)}
+            "doppelt": doppelt[:ZU_ENTSCHEIDEN_MAX], "anzahl": len(summe_falsch) + len(kat_offen) + len(doppelt)}
+
+
+# ---------------------------------------------------------------- Doppelte Kassenzettel (ab 1.2.0)
+
+def paar_schluessel(ids: list[str]) -> str:
+    return "|".join(sorted(str(i) for i in ids))
+
+
+def _minuten(uhrzeit: Any) -> int | None:
+    m = _ZEIT.match(str(uhrzeit or ""))
+    return int(m.group(1)) * 60 + int(m.group(2)) if m else None
+
+
+def _gleich(a: dict[str, Any], b: dict[str, Any], sp: dict[str, Any]) -> bool:
+    """Derselbe Einkauf? Gleicher Laden, Tag und Betrag stehen schon fest – dazu die Uhrzeit (wenn beide eine haben)
+    und kein Paar, das du als verschieden markiert hast."""
+    if paar_schluessel([a["id"], b["id"]]) in sp["verschieden"]:
+        return False
+    ma, mb = _minuten(a.get("uhrzeit")), _minuten(b.get("uhrzeit"))
+    return ma is None or mb is None or abs(ma - mb) <= DOPPELT_MINUTEN
+
+
+def _rang(b: dict[str, Any]) -> tuple[Any, ...]:
+    """Welcher von gleichen Kassenzetteln bleibt: der, dessen Summe stimmt, mit mehr Artikeln, aus dem Assistenten, mit
+    Uhrzeit – sonst der zuerst gelesene."""
+    return (not (b["pruefung"]["stimmt"] or b["summe_ok"]), -b["anzahl"], b.get("quelle") != "assistent",
+            not b.get("uhrzeit"), str(b.get("stand") or "9999"), b["id"])
+
+
+def doppelte_finden(sp: dict[str, Any], bons: list[dict[str, Any]]) -> list[list[dict[str, Any]]]:
+    """Kassenzettel, die wohl derselbe Einkauf sind: gleicher Laden, Tag und Betrag (auf den Cent), bei bekannter
+    Uhrzeit höchstens DOPPELT_MINUTEN auseinander – etwa Papierbon und eBon oder zweimal gescannt. Als verschieden
+    markierte Paare und Bons, die nicht mitzählen, nicht. Je Gruppe zuerst der Vorschlag, der bleibt (_rang)."""
+    je: dict[tuple[str, str, int], list[dict[str, Any]]] = {}
+    for b in bons:
+        if b["aus"] or not b["datum"] or not b["summe"]:
+            continue
+        je.setdefault((b["haendler_key"], b["datum"], round(b["summe"] * 100)), []).append(b)
+    gruppen: list[list[dict[str, Any]]] = []
+    for liste in je.values():
+        if len(liste) < 2:
+            continue
+        haufen: list[list[dict[str, Any]]] = []
+        for b in sorted(liste, key=_rang):
+            ziel = next((h for h in haufen if all(_gleich(b, x, sp) for x in h)), None)
+            if ziel is None:
+                haufen.append([b])
+            else:
+                ziel.append(b)
+        gruppen += [h for h in haufen if len(h) > 1]
+    gruppen.sort(key=lambda h: (h[0]["datum"], h[0]["id"]), reverse=True)
+    return gruppen
+
+
+def doppelt_entscheiden(sp: dict[str, Any], ids: list[str], aktion: str, *, behalten: str = "", zeit: str = ""
+                        ) -> dict[str, Any]:
+    """Gleiche Kassenzettel: einen behalten (die anderen zählen nicht mehr mit, gemerkt mit doppelt_von) oder als
+    verschiedene Einkäufe merken (dann fragt keiner mehr)."""
+    ids = [i for i in dict.fromkeys(str(x) for x in ids or []) if i in sp["bons"]]
+    if len(ids) < 2:
+        return {"ok": False, "fehler": "Diese Kassenzettel gibt es nicht mehr."}
+    if aktion == "verschieden":
+        for a, b in combinations(ids, 2):
+            sp["verschieden"][paar_schluessel([a, b])] = {"zeit": zeit}
+        return {"ok": True, "text": "Gemerkt: verschiedene Einkäufe – alle zählen."}
+    if aktion != "behalten":
+        return {"ok": False, "fehler": "Unbekannte Aktion."}
+    if behalten not in ids:
+        return {"ok": False, "fehler": "Bitte wählen, welcher Kassenzettel bleibt."}
+    for i in ids:
+        if i != behalten:
+            h = sp["hand"].setdefault(i, {})
+            h["aus"] = True
+            h["doppelt_von"] = behalten
+    n = len(ids) - 1
+    wer = "Der doppelte Kassenzettel zählt" if n == 1 else f"Die {n} doppelten Kassenzettel zählen"
+    return {"ok": True, "text": f"{wer} nicht mehr mit."}
+
+
+def _woher(b: dict[str, Any]) -> str:
+    if b.get("quelle") == "lesen":
+        return f"aus Paperless nachgeholt (Nr. {b['paperless_id']})" if b.get("paperless_id") else \
+            "aus Paperless nachgeholt"
+    return "im peBs Assistenten" + (f" (Paperless Nr. {b['paperless_id']})" if b.get("paperless_id") else "")
+
+
+def _doppelt_eintrag(g: list[dict[str, Any]]) -> dict[str, Any]:
+    erster = g[0]
+    gid = ",".join(sorted(b["id"] for b in g))
+    zeilen = []
+    for nr, b in enumerate(g, start=1):
+        p = b["pruefung"]
+        zeilen.append({
+            "id": f"doppelt:{gid}#{b['id']}", "datum": b["datum"],
+            "titel": f"{nr}. {b.get('titel') or b['haendler']}" + (f" · {b['uhrzeit']}" if b.get("uhrzeit") else ""),
+            "text": f"{b['anzahl']} Artikel · {_woher(b)}", "betrag": -b["summe"],
+            "angaben": [["Summe", "stimmt" if p["stimmt"] or b["summe_ok"] else
+                         f"die Artikel ergeben {euro(p['positionen'])}"],
+                        ["Gelesen", datum_de(str(b.get("stand") or "")[:10])]],
+            "aktionen": [{"key": "behalten", "name": "Diesen behalten", "icon": "mdi:check"}],
+        })
+    return {
+        "id": f"doppelt:{gid}", "datum": erster["datum"],
+        "titel": f"{erster['haendler']} – {len(g)}× derselbe Kassenzettel?",
+        "unter": f"{datum_de(erster['datum'])}" + (f" {erster['uhrzeit']}" if erster.get("uhrzeit") else "")
+                 + f" · je {euro(erster['summe'])}",
+        "betrag": -erster["summe"],
+        "hinweis": "Gleicher Laden, Tag und Betrag – vermutlich derselbe Einkauf mehrfach (Papierbon und eBon oder "
+                   "zweimal gescannt). Bis du entscheidest, zählen alle. „Doppelt“ behält den ersten in den Details "
+                   "(Summe stimmt, die meisten Artikel); „Diesen behalten“ an einer Zeile wählt selbst.",
+        **({"paperless_id": erster["paperless_id"]} if erster.get("paperless_id") else {}),
+        "aktionen": [{"key": "behalten", "name": "Doppelt – den ersten behalten", "icon": "mdi:check", "haupt": True},
+                     {"key": "verschieden", "name": "Verschiedene Einkäufe", "icon": "mdi:call-split"}],
+        "details": zeilen, "details_titel": f"Die {len(g)} Kassenzettel",
+    }
 
 
 # ---------------------------------------------------------------- Ändern (Dienste)
@@ -1086,6 +1206,8 @@ def bon_aendern(sp: dict[str, Any], bon_id: str, werte: dict[str, Any], haushalt
                 texte.append(an)
             else:
                 h.pop(feld, None)
+                if feld == "aus":
+                    h.pop("doppelt_von", None)
                 texte.append(aus_)
     if "notiz" in werte:
         notiz = txt(werte.get("notiz"), 500)

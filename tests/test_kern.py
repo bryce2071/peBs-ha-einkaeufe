@@ -195,3 +195,43 @@ def test_kontoauszuege_alt_oder_noch_nicht_ausgewertet():
         assert k["da"] and not k["alt"] and not k["einkaeufe"]
 
     asyncio.run(ablauf())
+
+
+def test_doppelte_kassenzettel_entscheiden():
+    """Ab 1.2.0: derselbe Einkauf zweimal (Papierbon und eBon) – im Assistenten und über den Dienst entscheiden."""
+    async def ablauf():
+        welt = Welt()
+        ebon = copy.deepcopy(BON_A)
+        ebon.update(haendler="REWE", uhrzeit="18:07")
+        welt.dokumente.append({"id": "d9", "einkauf": ebon, "paperless_id": 109, "titel": "eBon",
+                               "stand": "2026-12-16T10:00:00+01:00", "person": ""})
+        kern = _kern(welt)
+        await kern.async_laden()
+        await kern.aktualisieren("test")
+        d = kern.daten()
+        assert d["doppelt"] == [["d1", "d9"]] and d["offen_doppelt"] == 1
+        offen = await kern.async_dienst("assistent_offen", {})
+        doppelt = next(g for g in offen["gruppen"] if g["key"] == "doppelt")["eintraege"]
+        assert [e["id"] for e in doppelt] == ["doppelt:d1,d9"]
+        # „Diesen behalten“ an der Zeile des eBons
+        erg = await kern.async_dienst("assistent_entscheiden", {"gruppe": "doppelt", "id": "doppelt:d1,d9#d9",
+                                                                "aktion": "behalten"})
+        assert erg["ok"], erg
+        d = kern.daten()
+        assert d["doppelt"] == [] and next(b for b in d["bons"] if b["id"] == "d1")["doppelt_von"] == "d9"
+        # der doppelte fällt auch für peBs Kontoauszüge und die Kostenaufstellung heraus
+        assert "d1" not in {z["id"] for z in (await kern.async_dienst("bons", {}))["bons"]}
+        assert "d1" not in {z["id"] for z in (await kern.async_dienst("personen", {}))["bons"]}
+        # wieder mitzählen – dann ist er wieder „doppelt?“; über den Dienst als verschiedene Einkäufe merken
+        assert (await kern.async_dienst("bon", {"id": "d1", "aus": False}))["ok"]
+        assert kern.daten()["doppelt"] == [["d1", "d9"]]
+        erg = await kern.async_dienst("doppelt", {"ids": ["d1", "d9"], "aktion": "verschieden"})
+        assert erg["ok"] and kern.daten()["doppelt"] == []
+        # Vorschlag aus dem Assistenten (ohne Zeile): der erste der Gruppe bleibt
+        kern.sp["verschieden"].clear()
+        await kern._nach_aenderung()
+        erg = await kern.async_dienst("assistent_entscheiden", {"gruppe": "doppelt", "id": "doppelt:d1,d9",
+                                                                "aktion": "behalten"})
+        assert erg["ok"] and next(b for b in kern.daten()["bons"] if b["id"] == "d9")["doppelt_von"] == "d1"
+
+    asyncio.run(ablauf())

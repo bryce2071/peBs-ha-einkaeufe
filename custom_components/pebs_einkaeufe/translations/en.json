@@ -165,6 +165,24 @@
         }
       }
     },
+    "doppelt": {
+      "name": "Duplicate receipts",
+      "description": "Receipts with the same shop, day and amount: keep one (the others no longer count) or remember them as different purchases.",
+      "fields": {
+        "ids": {
+          "name": "Receipts",
+          "description": "IDs of the matching receipts (list)."
+        },
+        "aktion": {
+          "name": "Action",
+          "description": "behalten (keep) or verschieden (different)."
+        },
+        "behalten": {
+          "name": "Keep",
+          "description": "ID of the receipt that stays (with behalten)."
+        }
+      }
+    },
     "konto_zuordnung": {
       "name": "Account category",
       "description": "Which peBs Kontoauszüge category a line item category falls into.",

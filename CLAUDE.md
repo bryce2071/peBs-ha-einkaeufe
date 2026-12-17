@@ -25,6 +25,12 @@
   Docstring), Auswertung (`auswerten`, `produkte_auswerten`, `sorten_auswerten`, `teuerung`), „Zu entscheiden“
   (`entscheidungen`), Ändern (`position_aendern`, `produkt_aendern`, `bon_aendern`, `kat_konto_setzen`), Speicher prüfen
   (`speicher_sauber`), `doppelte_entfernen` (Bon aus „Werte lesen“ und aus dem Assistenten zum selben Paperless-Dokument).
+- Ab 1.2.0 gleiche Kassenzettel: `doppelte_finden` (gleicher `haendler_key`, Tag und Betrag auf den Cent, mit Uhrzeit
+  höchstens `DOPPELT_MINUTEN` auseinander, ohne Paare aus `sp["verschieden"]` – Schlüssel `paar_schluessel`; Vorschlag
+  zuerst nach `_rang`), `doppelt_entscheiden` (behalten → `hand[id].aus` + `doppelt_von`; verschieden → alle Paare der
+  Gruppe merken; „Wieder mitzählen“ über `bon_aendern` nimmt `doppelt_von` weg). „Zu entscheiden“: Gruppe `doppelt`,
+  Kennung `doppelt:<Kennungen sortiert, mit Komma>`, Zeilen `…#<Bon>` (Knopf „Diesen behalten“). `daten` liefert
+  `doppelt` (Gruppen, Vorschlag zuerst) und `offen_doppelt`; Dienst `doppelt` (ids, aktion, behalten).
 - Home-Assistant-Teil: `kern.py` (Speicher `.storage/pebs_einkaeufe`, Zeitplan, Signale, Dienste, Fundstellen der Karten),
   `quellen.py` (Dienste der anderen Integrationen), `__init__.py` (Dienste, Websocket `pebs_einkaeufe/ort` und
   `/abonnieren`, Karte), `sensor.py`, `config_flow.py`, Karte in `frontend/`.

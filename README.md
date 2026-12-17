@@ -58,12 +58,25 @@ derselbe Kassenzettel dort schon als Beleg oder Buchung, wird er um genau diese 
 Assistent als „für“ eine Person, zählen bei ihr nur die Artikel, die hier für sie sind – deshalb kommen auch gelesene
 Bons ohne Artikel für eine Person mit (leere Liste).
 
+## Doppelte Kassenzettel (ab 1.2.0)
+
+Zwei Kassenzettel mit gleichem Laden, Tag und Betrag (auf den Cent) sind wohl derselbe Einkauf – etwa Papierbon und eBon
+aus der App oder zweimal gescannt. Haben beide eine Uhrzeit, dürfen sie höchstens 15 Minuten auseinanderliegen
+(`const.DOPPELT_MINUTEN`). Solche Gruppen stehen in der Karte unter „Doppelt?“ und im peBs Assistenten unter „Zu
+entscheiden“ › „Einkäufe: Kassenzettel doppelt?“. Vorgeschlagen wird der Bon, dessen Summe stimmt (dann der mit den
+meisten Artikeln, der aus dem Assistenten, der mit Uhrzeit, der zuerst gelesene). **Behalten** lässt die anderen nicht
+mehr mitzählen (gemerkt als `doppelt_von`) – damit fallen sie auch aus der Aufteilung der Buchung in peBs Kontoauszüge
+und aus peBs Kostenaufstellung. **Verschiedene Einkäufe** merkt sich das Paar; dann fragt keiner mehr. Bis zur
+Entscheidung zählen alle; „Wieder mitzählen“ hebt ein Behalten auf.
+
 ## Zu entscheiden
 
 Im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ (Dienste `assistent_offen`, `assistent_entscheiden`):
 
 - **Kategorie unklar**: Artikel, die Claude keiner Kategorie zuordnen konnte – die Wahl gilt für alle Käufe des Produkts.
 - **Summe stimmt nicht**: „Claude mit Bildern neu lesen lassen“, „So lassen“ oder „Bon nicht mitzählen“.
+- **Kassenzettel doppelt?** (ab 1.2.0): „Doppelt – den ersten behalten“, „Diesen behalten“ an einer Zeile der Details
+  oder „Verschiedene Einkäufe“.
 
 ## Karte
 
@@ -106,6 +119,7 @@ tab: uebersicht      # optional: uebersicht, bons, produkte, vergleich, kategori
 | `position` | `bon`, `key` und `kategorie` (leer = automatisch), `fuer` („“ = Familie, „*“ = automatisch) oder `produkt` (Kennung oder „neu“); `alle` = am Produkt für alle Käufe |
 | `produkt` | `id` und `name`, `sorte`, `kategorie`, `konto` (Haupt/Unter, leer = wie die Kategorie), `inhalt` + `inhalt_einheit`, `fuer` – oder `zu` (zusammenführen) |
 | `bon` | `id` und `aus`, `summe_ok`, `notiz`, `fuer` („*“ = automatisch) |
+| `doppelt` | ab 1.2.0: gleiche Kassenzettel – `ids` (Liste) und `aktion` `behalten` (mit `behalten` = Kennung, die anderen zählen nicht mehr mit) oder `verschieden` |
 | `konto_zuordnung` | `kategorie`, `konto` (leer = Standard) |
 | `nachlesen` | Bon von Claude neu lesen lassen (`id`, optional `grund`, `sofort`) |
 | `nachholen` | ältere Kassenzettel aus Paperless an Claude geben (`sofort`) |

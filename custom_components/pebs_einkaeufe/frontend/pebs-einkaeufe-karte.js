@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.1.0";
+  const VERSION = "1.2.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -2855,6 +2855,7 @@
         if (this._bonFilter === "summe" && (b.aus || this._bonStimmt(b))) return false;
         if (this._bonFilter === "ohne_buchung" && !this._ohneBuchung(b)) return false;
         if (this._bonFilter === "aus" && !b.aus) return false;
+        if (this._bonFilter === "doppelt" && !this._doppelt(b.id)) return false;
         if (this._bonKat && !(Math.abs(b.kategorien?.[this._bonKat] || 0) >= 0.005)) return false;
         if (this._bonLaden && b.haendler !== this._bonLaden) return false;
         if (z && !(b.datum >= z.von && b.datum <= z.bis)) return false;
@@ -2865,6 +2866,11 @@
         }
         return true;
       });
+    }
+
+    // ab 1.2.0: gleiche Kassenzettel (gleicher Laden, Tag und Betrag) – die Gruppe des Bons, der Vorschlag zuerst
+    _doppelt(bid) {
+      return (this._d?.doppelt || []).find((g) => Array.isArray(g) && g.includes(bid)) || null;
     }
 
     _produkteGefiltert() {
@@ -2908,14 +2914,14 @@
         inhalt = `<div class="fehlertext">Darstellung fehlgeschlagen: ${esc(e.message)}</div>`;
       }
       const st = this._d.stand || {};
-      const zahl = { bons: this._d.offen_summe || 0, produkte: this._d.offen_kategorie || 0 };
+      const zahl = { bons: (this._d.offen_summe || 0) + (this._d.offen_doppelt || 0), produkte: this._d.offen_kategorie || 0 };
       root.innerHTML = `<style>${STIL}</style><ha-card>
         <div class="kopf"><ha-icon icon="mdi:cart-outline"></ha-icon><div class="t">${esc(this._c.titel)}
           <div class="stand">${st.zeit ? `Stand ${esc(zeit(st.zeit))}` : "noch nicht gelesen"}${st.laeuft ? " · wird gelesen …" : ""}</div></div>
           <button class="rund" data-aktion="aktualisieren" data-pebs-ak="${st.laeuft ? "laeuft" : ""}" title="Kassenzettel, Aufträge und Buchungen jetzt neu lesen" aria-label="Aktualisieren"><ha-icon icon="mdi:refresh"></ha-icon></button>
           <button class="rund ${this._einst ? "an" : ""}" data-aktion="einst" title="Quellen und Einstellungen" aria-label="Einstellungen"><ha-icon icon="mdi:cog-outline"></ha-icon></button>
         </div>
-        <div class="tabs" role="tablist">${TABS.map(([t, name, icon]) => `<button role="tab" aria-selected="${this._tab === t}" class="${this._tab === t ? "an" : ""}" data-aktion="tab|${t}"><ha-icon icon="${icon}"></ha-icon>${name}${zahl[t] ? `<span class="zahl" title="${t === "bons" ? "Summe stimmt nicht" : "Kategorie unklar"}">${zahl[t]}</span>` : ""}</button>`).join("")}</div>
+        <div class="tabs" role="tablist">${TABS.map(([t, name, icon]) => `<button role="tab" aria-selected="${this._tab === t}" class="${this._tab === t ? "an" : ""}" data-aktion="tab|${t}"><ha-icon icon="${icon}"></ha-icon>${name}${zahl[t] ? `<span class="zahl" title="${t === "bons" ? "Summe stimmt nicht oder doppelt" : "Kategorie unklar"}">${zahl[t]}</span>` : ""}</button>`).join("")}</div>
         <div class="meldung" style="display:none"></div>
         <div class="inhalt">${inhalt}</div>
         <div class="tip"></div>
@@ -2962,7 +2968,12 @@
       if (!d.assistent) {
         h.push(`<div class="hinweis offen"><ha-icon icon="mdi:alert-outline"></ha-icon><div><div class="t">peBs Assistent ab 1.51.0 nötig</div>Die Kassenzettel liest Claude über den peBs Assistenten. Bitte den Assistenten im Marketplace aktualisieren${q.assistent?.alt ? " – die eingerichtete Fassung kennt Kassenzettel noch nicht" : ""}.</div></div>`);
       }
-      if (this._tab === "uebersicht" && (d.offen || 0) > 0) {
+      const doppelt = (d.doppelt || []).length;
+      if (doppelt && ["uebersicht", "bons"].includes(this._tab) && this._bonFilter !== "doppelt") {
+        h.push(`<div class="hinweis offen"><ha-icon icon="mdi:content-duplicate"></ha-icon><div><div class="t">${doppelt === 1 ? "Ein Kassenzettel ist" : `${doppelt} Kassenzettel sind`} wohl doppelt da</div>Gleicher Laden, Tag und Betrag – etwa Papierbon und eBon oder zweimal gescannt. Bis du entscheidest, zählen alle.
+          <div class="knoepfe"><button class="k haupt" data-aktion="bonFilter|doppelt|tab"><ha-icon icon="mdi:content-duplicate"></ha-icon>Ansehen</button></div></div></div>`);
+      }
+      if (this._tab === "uebersicht" && (d.offen || 0) - doppelt > 0) {
         const teile = [d.offen_summe ? `${d.offen_summe} Bon${d.offen_summe === 1 ? "" : "s"}, deren Summe nicht stimmt` : "",
           d.offen_kategorie ? `${d.offen_kategorie} Artikel ohne Kategorie` : ""].filter(Boolean);
         h.push(`<div class="hinweis offen"><ha-icon icon="mdi:help-circle-outline"></ha-icon><div><div class="t">Zu entscheiden: ${esc(teile.join(" · "))}</div>Steht im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ – oder hier bei den Bons bzw. Produkten.
@@ -3067,18 +3078,21 @@
         summe: alle.filter((b) => !b.aus && !this._bonStimmt(b)).length,
         ohne_buchung: alle.filter((b) => this._ohneBuchung(b)).length,
         aus: alle.filter((b) => b.aus).length,
+        doppelt: alle.filter((b) => this._doppelt(b.id)).length,
       };
       const teile = [this._hilfe("bons", "So funktioniert's", [
         "Jeder Kassenzettel mit seinen Artikeln. <b>Antippen</b> klappt ihn auf; ein Tipp auf einen Artikel ändert <b>Kategorie</b> und <b>für wen</b> er war – auf Wunsch für alle Käufe dieses Produkts.",
         "<b>Summe prüfen</b>: Ergeben die gelesenen Artikel nicht die Summe auf dem Bon, war wohl eine Zeile unleserlich. „Claude neu lesen lassen“ schickt den Bon mit den Seitenbildern noch einmal an Claude; „Summe so lassen“ nimmt ihn aus der Liste – der Rest bleibt dann in der Kategorie der Buchung.",
         "<b>Buchung</b>: peBs Kontoauszüge findet die Kartenzahlung zum Bon (gleicher Betrag, bis 7 Tage später) und teilt sie nach den Kategorien der Artikel auf. „Im Konto“ zeigt, wie. Bar Bezahltes hat keine Buchung – es zählt hier trotzdem mit.",
         "<b>Nicht mitzählen</b> nimmt einen Bon aus allen Auswertungen und aus der Aufteilung der Buchung (z. B. ein Bon, der doppelt gescannt wurde).",
+        "<b>Doppelt?</b> (neu in 1.2): Haben zwei Kassenzettel denselben Laden, Tag und Betrag (bei Uhrzeit höchstens 15 Minuten auseinander), ist es wohl derselbe Einkauf – etwa Papierbon und eBon aus der App oder zweimal gescannt. Sie stehen unter „Doppelt?“ und im peBs Assistenten unter „Zu entscheiden“. Im aufgeklappten Bon wählst du: <b>diesen behalten</b> (die anderen zählen nicht mehr mit – auch nicht in der Aufteilung der Buchung und in der Kostenaufstellung) oder <b>verschiedene Einkäufe</b> (dann fragt keiner mehr). Bis dahin zählen alle.",
       ])];
       teile.push(`<div class="leiste"><div class="suche"><input type="search" data-suche="bons" placeholder="Laden, Datum, Betrag, Artikel …" value="${esc(this._suche.bons)}" aria-label="Kassenzettel suchen"></div></div>
         <div class="leiste"><div class="chips">
           <button class="${this._bonFilter === "alle" ? "an" : ""}" data-aktion="bonFilter|alle">Alle</button>
           ${n.summe || this._bonFilter === "summe" ? `<button class="${this._bonFilter === "summe" ? "an" : ""}" data-aktion="bonFilter|summe"><ha-icon icon="mdi:receipt-text-remove-outline"></ha-icon>Summe prüfen (${n.summe})</button>` : ""}
           ${n.ohne_buchung || this._bonFilter === "ohne_buchung" ? `<button class="${this._bonFilter === "ohne_buchung" ? "an" : ""}" data-aktion="bonFilter|ohne_buchung"><ha-icon icon="mdi:bank-off-outline"></ha-icon>Ohne Buchung (${n.ohne_buchung})</button>` : ""}
+          ${n.doppelt || this._bonFilter === "doppelt" ? `<button class="${this._bonFilter === "doppelt" ? "an" : ""}" data-aktion="bonFilter|doppelt"><ha-icon icon="mdi:content-duplicate"></ha-icon>Doppelt? (${n.doppelt})</button>` : ""}
           ${n.aus || this._bonFilter === "aus" ? `<button class="${this._bonFilter === "aus" ? "an" : ""}" data-aktion="bonFilter|aus"><ha-icon icon="mdi:eye-off-outline"></ha-icon>Nicht mitgezählt (${n.aus})</button>` : ""}
         </div></div>`);
       const aktiv = [
@@ -3113,7 +3127,8 @@
     _bonZeileHtml(b) {
       const offen = this._offen.has(`b:${b.id}`);
       const marken = [];
-      if (b.aus) marken.push(`<span class="marke"><ha-icon icon="mdi:eye-off-outline"></ha-icon>zählt nicht</span>`);
+      if (b.aus) marken.push(`<span class="marke"><ha-icon icon="mdi:eye-off-outline"></ha-icon>${b.doppelt_von ? "doppelt – zählt nicht" : "zählt nicht"}</span>`);
+      if (this._doppelt(b.id)) marken.push(`<span class="marke orange" title="Gleicher Laden, Tag und Betrag wie ein anderer Kassenzettel"><ha-icon icon="mdi:content-duplicate"></ha-icon>doppelt?</span>`);
       if (!b.aus && !this._bonStimmt(b)) marken.push(`<span class="marke rot"><ha-icon icon="mdi:alert-outline"></ha-icon>Summe prüfen</span>`);
       if (this._lesenLaeuft(b.id)) marken.push(`<span class="marke blau"><ha-icon icon="mdi:robot-outline"></ha-icon>Claude liest neu</span>`);
       if (b.buchung) marken.push(`<span class="marke gruen" title="Buchung in peBs Kontoauszüge gefunden"><ha-icon icon="mdi:bank-check"></ha-icon>${b.buchung.aufgeteilt ? "aufgeteilt" : "Buchung"}</span>`);
@@ -3137,6 +3152,19 @@
         teile.push(`<div class="hinweis"><ha-icon icon="mdi:robot-outline"></ha-icon><div>Claude liest diesen Kassenzettel ${lesen.status === "laeuft" ? "gerade" : "beim nächsten Lauf"} neu – mit den Seitenbildern aus Paperless.</div></div>`);
       } else if (lesen && (lesen.fehler || ["gescheitert", "abgebrochen"].includes(lesen.status))) {
         teile.push(`<div class="hinweis offen"><ha-icon icon="mdi:alert-outline"></ha-icon><div>Neu lesen hat nicht geklappt${lesen.fehler ? `: ${esc(lesen.fehler)}` : "."}</div></div>`);
+      }
+      // ab 1.2.0: wohl derselbe Einkauf wie andere Kassenzettel
+      const gruppe = this._doppelt(b.id);
+      if (gruppe) {
+        const andere = gruppe.filter((x) => x !== b.id).map((x) => this._bon(x)).filter(Boolean);
+        const vorschlag = gruppe[0] === b.id;
+        teile.push(`<div class="hinweis offen"><ha-icon icon="mdi:content-duplicate"></ha-icon><div><div class="t">Wohl derselbe Einkauf wie ${andere.length === 1 ? "dieser Kassenzettel" : `diese ${andere.length} Kassenzettel`}</div>
+          ${andere.map((x) => `<div class="klein">· ${esc(datum(x.datum))}${x.uhrzeit ? ` ${esc(x.uhrzeit)}` : ""} · ${x.anzahl} Artikel · ${eur(x.summe)}${x.quelle === "lesen" ? " · aus Paperless nachgeholt" : ""}${this._bonStimmt(x) ? "" : " · Summe prüfen"} <button class="link" data-aktion="zumBon|${esc(x.id)}">ansehen</button></div>`).join("")}
+          <div class="klein" style="margin-top:4px">${vorschlag ? "Vorschlag: diesen behalten (Summe stimmt bzw. mehr Artikel)." : "Vorschlag: den anderen behalten."} Bis du entscheidest, zählen alle.</div>
+          <div class="knoepfe"><button class="k ${vorschlag ? "haupt" : ""}" data-aktion="doppeltBehalten|${esc(b.id)}"><ha-icon icon="mdi:check"></ha-icon>Diesen behalten</button>${andere.length === 1 ? `<button class="k ${vorschlag ? "" : "haupt"}" data-aktion="doppeltBehalten|${esc(andere[0].id)}"><ha-icon icon="mdi:eye-off-outline"></ha-icon>Diesen nicht mitzählen</button>` : ""}<button class="k" data-aktion="doppeltVerschieden|${esc(b.id)}"><ha-icon icon="mdi:call-split"></ha-icon>Verschiedene Einkäufe</button></div></div></div>`);
+      } else if (b.aus && b.doppelt_von) {
+        const v = this._bon(b.doppelt_von);
+        teile.push(`<div class="hinweis"><ha-icon icon="mdi:content-duplicate"></ha-icon><div>Zählt nicht mit – derselbe Einkauf wie der Kassenzettel${v ? ` vom ${esc(datum(v.datum))}${v.uhrzeit ? ` ${esc(v.uhrzeit)}` : ""} <button class="link" data-aktion="zumBon|${esc(v.id)}">ansehen</button>` : ", der bleibt"}. „Wieder mitzählen“ hebt das auf.</div></div>`);
       }
       const p = b.pruefung || {};
       if (!b.aus && !this._bonStimmt(b) && ok(p.differenz)) {
@@ -3531,7 +3559,8 @@
         "<b>Lernt mit</b>: Was du einmal änderst (Kategorie eines Produkts, für wen, welches Produkt eine Bonzeile ist), gilt auch für alle künftigen Käufe.",
         "<b>Kostenaufstellung</b> (neu in 1.1): Artikel, die einer bestimmten Person gelten, zählen in peBs Kostenaufstellung (ab 1.7) in der Gruppe dieser Person – je Kategorie, etwa Drogerie & Friseur oder Kleidung. Was für die Familie ist, bleibt dort draußen. Steht der ganze Kassenzettel dort schon als Beleg oder Buchung, wird er um diese Artikel gekürzt – nichts zählt doppelt.",
         "<b>Preisverlauf und Preisvergleich</b>: je Produkt über die Zeit und je Sorte zwischen den Läden – immer je kg, Liter oder Stück.",
-        "Unklares (Artikel ohne Kategorie, Bons, deren Summe nicht stimmt) steht zusätzlich im peBs Assistenten unter „Zu entscheiden“.",
+        "<b>Doppelt?</b> (neu in 1.2): Zwei Kassenzettel mit gleichem Laden, Tag und Betrag sind wohl derselbe Einkauf – etwa Papierbon und eBon aus der App oder zweimal gescannt. Sie stehen bei den Bons unter „Doppelt?“; im aufgeklappten Bon behältst du einen (die anderen zählen nicht mehr mit) oder merkst sie als verschiedene Einkäufe. Bis dahin zählen alle.",
+        "Unklares (Artikel ohne Kategorie, Bons, deren Summe nicht stimmt, doppelte Kassenzettel) steht zusätzlich im peBs Assistenten unter „Zu entscheiden“.",
       ]);
     }
 
@@ -3768,6 +3797,19 @@
 
     _a_bonAus(bid, an, knopf) {
       return this._speichern(knopf, "bon", { id: bid, aus: !!an });
+    }
+
+    // ab 1.2.0: gleiche Kassenzettel – diesen behalten (die anderen zählen nicht mehr mit) oder verschiedene Einkäufe
+    _a_doppeltBehalten(bid, _x, knopf) {
+      const gruppe = this._doppelt(bid);
+      if (!gruppe) return;
+      return this._speichern(knopf, "doppelt", { ids: gruppe, aktion: "behalten", behalten: bid });
+    }
+
+    _a_doppeltVerschieden(bid, _x, knopf) {
+      const gruppe = this._doppelt(bid);
+      if (!gruppe) return;
+      return this._speichern(knopf, "doppelt", { ids: gruppe, aktion: "verschieden" });
     }
 
     _a_notiz(bid) {

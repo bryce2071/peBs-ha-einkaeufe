@@ -101,6 +101,21 @@ bon:
       selector:
         text:
 
+doppelt:
+  fields:
+    ids:
+      selector:
+        object:
+    aktion:
+      selector:
+        select:
+          options:
+            - behalten
+            - verschieden
+    behalten:
+      selector:
+        text:
+
 konto_zuordnung:
   fields:
     kategorie:

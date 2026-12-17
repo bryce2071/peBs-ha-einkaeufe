@@ -305,6 +305,9 @@ class Kern:
                             "konto_standard": KONTO_STANDARD.get(k["id"], "")} for k in KATEGORIEN],
             "konto_namen": logik.konto_namen_einkauf(self.konto_namen), "haushalt": self.haushalt(),
             "offen": e["anzahl"], "offen_summe": len(e["summe"]), "offen_kategorie": len(e["kategorie"]),
+            # ab 1.2.0: Gruppen gleicher Kassenzettel, der vorgeschlagene zuerst
+            "offen_doppelt": len(e["doppelt"]),
+            "doppelt": [[b["id"] for b in g] for g in logik.doppelte_finden(self.sp, self.bons)],
             "lesen": {bid: {k: v for k, v in x.items() if k in ("status", "antwort", "fehler", "auftrag")}
                       for bid, x in self.sp["lesen"].items()},
             "nachholen": self.sp["nachholen"],
@@ -349,6 +352,13 @@ class Kern:
         if name == "bon":
             werte = {k: d[k] for k in ("aus", "summe_ok", "notiz", "fuer") if k in d}
             erg = logik.bon_aendern(self.sp, str(d.get("id") or ""), werte, self.haushalt())
+            if erg.get("ok"):
+                await self._nach_aenderung()
+            return erg
+        if name == "doppelt":  # ab 1.2.0: gleiche Kassenzettel – einen behalten oder verschiedene Einkäufe
+            erg = logik.doppelt_entscheiden(self.sp, [str(x) for x in d.get("ids") or []], str(d.get("aktion") or ""),
+                                            behalten=str(d.get("behalten") or ""),
+                                            zeit=dt_util.now().isoformat(timespec="seconds"))
             if erg.get("ok"):
                 await self._nach_aenderung()
             return erg
@@ -425,6 +435,11 @@ class Kern:
              "text": "Artikel von Kassenzetteln, die Claude keiner Kategorie zuordnen konnte. Deine Wahl gilt für alle "
                      "Käufe dieses Produkts – auch für die Aufteilung der Buchung in peBs Kontoauszüge.",
              "leer": "Alle Artikel haben eine Kategorie.", "eintraege": e["kategorie"], "verworfen": []},
+            {"key": "doppelt", "titel": "Einkäufe: Kassenzettel doppelt?", "icon": "mdi:content-duplicate",
+             "text": "Kassenzettel mit gleichem Laden, Tag und Betrag – vermutlich derselbe Einkauf mehrfach "
+                     "(Papierbon und eBon oder zweimal gescannt). Bis du entscheidest, zählen alle. Der Kassenzettel, "
+                     "der nicht mitzählt, fällt auch aus der Aufteilung der Buchung und aus der Kostenaufstellung.",
+             "leer": "Kein Kassenzettel doppelt.", "eintraege": e["doppelt"], "verworfen": []},
             {"key": "summe", "titel": "Einkäufe: Summe stimmt nicht", "icon": "mdi:receipt-text-remove-outline",
              "text": "Kassenzettel, bei denen die gelesenen Positionen nicht die Summe auf dem Bon ergeben. "
                      "Claude kann sie mit den Seitenbildern neu lesen; „So lassen“ nimmt sie aus der Liste (der Rest "
@@ -452,6 +467,16 @@ class Kern:
                 erg = {"ok": True, "text": "Bleibt unter „Sonstiges“."}
             else:
                 return {"ok": False, "fehler": "Unbekannte Aktion."}
+        elif art == "doppelt":
+            gid, _, wahl = kennung.partition("#")
+            ids = [x for x in gid.split(",") if x]
+            if aktion == "behalten" and not wahl:
+                # der Vorschlag: der erste der Gruppe (Summe stimmt, die meisten Artikel)
+                gruppe = next((g for g in logik.doppelte_finden(self.sp, self.bons)
+                               if sorted(b["id"] for b in g) == sorted(ids)), None)
+                wahl = gruppe[0]["id"] if gruppe else ""
+            erg = logik.doppelt_entscheiden(self.sp, ids, aktion, behalten=wahl,
+                                            zeit=dt_util.now().isoformat(timespec="seconds"))
         elif art == "bon":
             if aktion == "neu_lesen":
                 return await self._nachlesen(kennung, "")
