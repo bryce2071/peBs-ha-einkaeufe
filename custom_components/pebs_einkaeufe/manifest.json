@@ -1,0 +1,15 @@
+{
+  "domain": "pebs_einkaeufe",
+  "name": "peBs Einkäufe",
+  "after_dependencies": ["pebs_assistent", "pebs_kontoauszuege", "lovelace"],
+  "codeowners": ["@bryce2071"],
+  "config_flow": true,
+  "dependencies": ["frontend", "http", "websocket_api"],
+  "documentation": "https://github.com/bryce2071/peBs-ha-einkaeufe",
+  "integration_type": "service",
+  "iot_class": "calculated",
+  "issue_tracker": "https://github.com/bryce2071/peBs-ha-einkaeufe/issues",
+  "requirements": [],
+  "single_config_entry": true,
+  "version": "1.0.0"
+}

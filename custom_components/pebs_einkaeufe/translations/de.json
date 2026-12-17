@@ -1,0 +1,233 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "peBs Einkäufe",
+        "description": "Kassenzettel bis zum einzelnen Artikel: Kategorien, Personen, Preisverlauf und Preisvergleich. Die Bons liest Claude über den peBs Assistenten; die passende Buchung in peBs Kontoauszüge wird danach aufgeteilt. Alles Weitere in der Karte."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Ist schon eingerichtet."
+    }
+  },
+  "services": {
+    "daten": {
+      "name": "Daten lesen",
+      "description": "Alles für die Karte: Bons, Produkte, Kategorien, Preisvergleich, Teuerung (nur Antwort).",
+      "fields": {
+        "positionen_ab": {
+          "name": "Positionen ab",
+          "description": "Positionen der Bons ab diesem Tag (Standard: 3 Monate)."
+        },
+        "positionen_bis": {
+          "name": "Positionen bis",
+          "description": "Positionen der Bons bis zu diesem Tag."
+        },
+        "ids": {
+          "name": "Bons",
+          "description": "Diese Bons immer mit Positionen."
+        },
+        "produkt": {
+          "name": "Produkt",
+          "description": "Bei diesem Produkt den ganzen Preisverlauf."
+        },
+        "nur_bons": {
+          "name": "Nur Bons",
+          "description": "Nur die Bons aus ids zurückgeben."
+        }
+      }
+    },
+    "aktualisieren": {
+      "name": "Aktualisieren",
+      "description": "Kassenzettel aus dem peBs Assistenten und Buchungen aus peBs Kontoauszüge jetzt neu lesen.",
+      "fields": {}
+    },
+    "kategorien": {
+      "name": "Kategorien für Claude",
+      "description": "Kategorien der Positionen und die Kategorien im Konto, die Claude für einzelne Artikel nehmen darf (nur Antwort).",
+      "fields": {}
+    },
+    "bons": {
+      "name": "Bons für peBs Kontoauszüge",
+      "description": "Alle Bons mit Zahlung und Aufteilung auf die Kategorien im Konto (nur Antwort).",
+      "fields": {
+        "ab": {
+          "name": "Ab",
+          "description": "Nur Bons ab diesem Tag."
+        }
+      }
+    },
+    "position": {
+      "name": "Position ändern",
+      "description": "Kategorie, Person oder Produkt einer Position – mit alle für alle Käufe des Produkts.",
+      "fields": {
+        "bon": {
+          "name": "Bon",
+          "description": "Kennung des Bons."
+        },
+        "key": {
+          "name": "Position",
+          "description": "Schlüssel der Position."
+        },
+        "kategorie": {
+          "name": "Kategorie",
+          "description": "Kennung der Kategorie (leer: wieder automatisch)."
+        },
+        "fuer": {
+          "name": "Für",
+          "description": "Person aus dem Haushalt, leer = Familie, * = automatisch."
+        },
+        "produkt": {
+          "name": "Produkt",
+          "description": "Kennung eines Produkts oder „neu“."
+        },
+        "alle": {
+          "name": "Für alle Käufe",
+          "description": "Am Produkt speichern (gilt für alle Käufe)."
+        }
+      }
+    },
+    "produkt": {
+      "name": "Produkt ändern",
+      "description": "Name, Sorte, Kategorie, Kategorie im Konto, Packungsgröße, Person – oder mit einem anderen Produkt zusammenführen.",
+      "fields": {
+        "id": {
+          "name": "Produkt",
+          "description": "Kennung des Produkts."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Neuer Name."
+        },
+        "sorte": {
+          "name": "Sorte",
+          "description": "Allgemeine Sorte für den Vergleich zwischen Läden."
+        },
+        "kategorie": {
+          "name": "Kategorie",
+          "description": "Kennung der Kategorie."
+        },
+        "konto": {
+          "name": "Kategorie im Konto",
+          "description": "„Haupt/Unter“ in peBs Kontoauszüge (leer: automatisch)."
+        },
+        "inhalt": {
+          "name": "Packungsgröße",
+          "description": "Zahl, z. B. 500."
+        },
+        "inhalt_einheit": {
+          "name": "Einheit",
+          "description": "g, kg, ml, l, stk oder m."
+        },
+        "fuer": {
+          "name": "Für",
+          "description": "Person aus dem Haushalt (leer: automatisch)."
+        },
+        "zu": {
+          "name": "Zusammenführen mit",
+          "description": "Kennung des Produkts, als das dieses zählen soll."
+        }
+      }
+    },
+    "bon": {
+      "name": "Bon ändern",
+      "description": "Nicht mitzählen, Summe so lassen, Notiz oder für wen der ganze Bon ist.",
+      "fields": {
+        "id": {
+          "name": "Bon",
+          "description": "Kennung des Bons."
+        },
+        "aus": {
+          "name": "Nicht mitzählen",
+          "description": "Der Bon zählt nirgends mit."
+        },
+        "summe_ok": {
+          "name": "Summe so lassen",
+          "description": "Abweichende Summe nicht mehr melden."
+        },
+        "notiz": {
+          "name": "Notiz",
+          "description": "Eigene Notiz."
+        },
+        "fuer": {
+          "name": "Für",
+          "description": "Person aus dem Haushalt, leer = Familie, * = automatisch."
+        }
+      }
+    },
+    "konto_zuordnung": {
+      "name": "Kategorie im Konto",
+      "description": "In welche Kategorie von peBs Kontoauszüge eine Kategorie der Positionen fällt.",
+      "fields": {
+        "kategorie": {
+          "name": "Kategorie",
+          "description": "Kennung der Kategorie."
+        },
+        "konto": {
+          "name": "Kategorie im Konto",
+          "description": "„Haupt/Unter“ (leer: Standard)."
+        }
+      }
+    },
+    "nachlesen": {
+      "name": "Bon neu lesen lassen",
+      "description": "Claude liest einen Bon noch einmal mit den Seitenbildern aus Paperless (über den peBs Assistenten).",
+      "fields": {
+        "id": {
+          "name": "Bon",
+          "description": "Kennung des Bons."
+        },
+        "grund": {
+          "name": "Hinweis",
+          "description": "Was Claude beachten soll."
+        },
+        "sofort": {
+          "name": "Sofort",
+          "description": "Die Claude-Aufgabe gleich starten."
+        }
+      }
+    },
+    "nachholen": {
+      "name": "Ältere Kassenzettel nachholen",
+      "description": "Kassenzettel, die schon in Paperless liegen, von Claude lesen lassen (je Lauf einige).",
+      "fields": {
+        "sofort": {
+          "name": "Sofort",
+          "description": "Die Claude-Aufgabe gleich starten."
+        }
+      }
+    },
+    "assistent_offen": {
+      "name": "Zu entscheiden (für den peBs Assistenten)",
+      "description": "Bons mit abweichender Summe und Artikel ohne Kategorie (nur Antwort).",
+      "fields": {
+        "mit_verworfen": {
+          "name": "Mit Verworfenem",
+          "description": "Auch Verworfenes liefern."
+        }
+      }
+    },
+    "assistent_entscheiden": {
+      "name": "Entscheiden (aus dem peBs Assistenten)",
+      "description": "Eine Entscheidung aus „Zu entscheiden“ übernehmen.",
+      "fields": {
+        "gruppe": {
+          "name": "Bereich",
+          "description": "kategorie oder summe."
+        },
+        "id": {
+          "name": "Eintrag",
+          "description": "Kennung des Eintrags."
+        },
+        "aktion": {
+          "name": "Aktion",
+          "description": "Was getan werden soll."
+        },
+        "werte": {
+          "name": "Werte",
+          "description": "Werte aus dem Formular."
+        }
+      }
+    }
+  }
+}

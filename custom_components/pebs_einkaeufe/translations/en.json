@@ -1,0 +1,233 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "peBs Einkäufe",
+        "description": "Receipts down to each item: categories, persons, price history and price comparison. Claude reads the receipts via peBs Assistent; the matching booking in peBs Kontoauszüge is then split. Everything else in the card."
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Already set up."
+    }
+  },
+  "services": {
+    "daten": {
+      "name": "Read data",
+      "description": "Everything for the card: receipts, products, categories, price comparison, inflation (response only).",
+      "fields": {
+        "positionen_ab": {
+          "name": "Line items from",
+          "description": "Line items of receipts from this day (default: 3 months)."
+        },
+        "positionen_bis": {
+          "name": "Line items until",
+          "description": "Line items of receipts until this day."
+        },
+        "ids": {
+          "name": "Receipts",
+          "description": "These receipts always with line items."
+        },
+        "produkt": {
+          "name": "Product",
+          "description": "Full price history for this product."
+        },
+        "nur_bons": {
+          "name": "Receipts only",
+          "description": "Return only the receipts in ids."
+        }
+      }
+    },
+    "aktualisieren": {
+      "name": "Refresh",
+      "description": "Read receipts from peBs Assistent and bookings from peBs Kontoauszüge now.",
+      "fields": {}
+    },
+    "kategorien": {
+      "name": "Categories for Claude",
+      "description": "Line item categories and the account categories Claude may use for single items (response only).",
+      "fields": {}
+    },
+    "bons": {
+      "name": "Receipts for peBs Kontoauszüge",
+      "description": "All receipts with payment and split into account categories (response only).",
+      "fields": {
+        "ab": {
+          "name": "From",
+          "description": "Only receipts from this day."
+        }
+      }
+    },
+    "position": {
+      "name": "Change line item",
+      "description": "Category, person or product of a line item – with alle for all purchases of the product.",
+      "fields": {
+        "bon": {
+          "name": "Receipt",
+          "description": "Receipt id."
+        },
+        "key": {
+          "name": "Line item",
+          "description": "Line item key."
+        },
+        "kategorie": {
+          "name": "Category",
+          "description": "Category id (empty: automatic again)."
+        },
+        "fuer": {
+          "name": "For",
+          "description": "Household person, empty = family, * = automatic."
+        },
+        "produkt": {
+          "name": "Product",
+          "description": "Product id or “neu”."
+        },
+        "alle": {
+          "name": "All purchases",
+          "description": "Store at the product (applies to all purchases)."
+        }
+      }
+    },
+    "produkt": {
+      "name": "Change product",
+      "description": "Name, kind, category, account category, package size, person – or merge with another product.",
+      "fields": {
+        "id": {
+          "name": "Product",
+          "description": "Product id."
+        },
+        "name": {
+          "name": "Name",
+          "description": "New name."
+        },
+        "sorte": {
+          "name": "Kind",
+          "description": "Generic kind for comparing shops."
+        },
+        "kategorie": {
+          "name": "Category",
+          "description": "Category id."
+        },
+        "konto": {
+          "name": "Account category",
+          "description": "“Main/Sub” in peBs Kontoauszüge (empty: automatic)."
+        },
+        "inhalt": {
+          "name": "Package size",
+          "description": "Number, e.g. 500."
+        },
+        "inhalt_einheit": {
+          "name": "Unit",
+          "description": "g, kg, ml, l, stk or m."
+        },
+        "fuer": {
+          "name": "For",
+          "description": "Household person (empty: automatic)."
+        },
+        "zu": {
+          "name": "Merge into",
+          "description": "Id of the product this one should count as."
+        }
+      }
+    },
+    "bon": {
+      "name": "Change receipt",
+      "description": "Exclude, accept the total, note or who the whole receipt is for.",
+      "fields": {
+        "id": {
+          "name": "Receipt",
+          "description": "Receipt id."
+        },
+        "aus": {
+          "name": "Exclude",
+          "description": "The receipt does not count anywhere."
+        },
+        "summe_ok": {
+          "name": "Accept total",
+          "description": "Stop reporting a differing total."
+        },
+        "notiz": {
+          "name": "Note",
+          "description": "Own note."
+        },
+        "fuer": {
+          "name": "For",
+          "description": "Household person, empty = family, * = automatic."
+        }
+      }
+    },
+    "konto_zuordnung": {
+      "name": "Account category",
+      "description": "Which peBs Kontoauszüge category a line item category falls into.",
+      "fields": {
+        "kategorie": {
+          "name": "Category",
+          "description": "Category id."
+        },
+        "konto": {
+          "name": "Account category",
+          "description": "“Main/Sub” (empty: default)."
+        }
+      }
+    },
+    "nachlesen": {
+      "name": "Read receipt again",
+      "description": "Claude reads a receipt again using the page images from Paperless (via peBs Assistent).",
+      "fields": {
+        "id": {
+          "name": "Receipt",
+          "description": "Receipt id."
+        },
+        "grund": {
+          "name": "Hint",
+          "description": "What Claude should look at."
+        },
+        "sofort": {
+          "name": "Now",
+          "description": "Start the Claude task right away."
+        }
+      }
+    },
+    "nachholen": {
+      "name": "Fetch older receipts",
+      "description": "Let Claude read receipts that are already in Paperless (a few per run).",
+      "fields": {
+        "sofort": {
+          "name": "Now",
+          "description": "Start the Claude task right away."
+        }
+      }
+    },
+    "assistent_offen": {
+      "name": "To decide (for peBs Assistent)",
+      "description": "Receipts with a differing total and items without category (response only).",
+      "fields": {
+        "mit_verworfen": {
+          "name": "With discarded",
+          "description": "Also return discarded entries."
+        }
+      }
+    },
+    "assistent_entscheiden": {
+      "name": "Decide (from peBs Assistent)",
+      "description": "Apply a decision from “To decide”.",
+      "fields": {
+        "gruppe": {
+          "name": "Section",
+          "description": "kategorie or summe."
+        },
+        "id": {
+          "name": "Entry",
+          "description": "Entry id."
+        },
+        "aktion": {
+          "name": "Action",
+          "description": "What to do."
+        },
+        "werte": {
+          "name": "Values",
+          "description": "Form values."
+        }
+      }
+    }
+  }
+}

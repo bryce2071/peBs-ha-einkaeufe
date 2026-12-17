@@ -1,0 +1,144 @@
+daten:
+  fields:
+    positionen_ab:
+      selector:
+        date:
+    positionen_bis:
+      selector:
+        date:
+    ids:
+      selector:
+        object:
+    produkt:
+      selector:
+        text:
+    nur_bons:
+      selector:
+        boolean:
+
+aktualisieren:
+
+kategorien:
+
+bons:
+  fields:
+    ab:
+      selector:
+        date:
+
+position:
+  fields:
+    bon:
+      selector:
+        text:
+    key:
+      selector:
+        text:
+    kategorie:
+      selector:
+        text:
+    fuer:
+      selector:
+        text:
+    produkt:
+      selector:
+        text:
+    alle:
+      selector:
+        boolean:
+
+produkt:
+  fields:
+    id:
+      selector:
+        text:
+    name:
+      selector:
+        text:
+    sorte:
+      selector:
+        text:
+    kategorie:
+      selector:
+        text:
+    konto:
+      selector:
+        text:
+    inhalt:
+      selector:
+        text:
+    inhalt_einheit:
+      selector:
+        text:
+    fuer:
+      selector:
+        text:
+    zu:
+      selector:
+        text:
+
+bon:
+  fields:
+    id:
+      selector:
+        text:
+    aus:
+      selector:
+        boolean:
+    summe_ok:
+      selector:
+        boolean:
+    notiz:
+      selector:
+        text:
+    fuer:
+      selector:
+        text:
+
+konto_zuordnung:
+  fields:
+    kategorie:
+      selector:
+        text:
+    konto:
+      selector:
+        text:
+
+nachlesen:
+  fields:
+    id:
+      selector:
+        text:
+    grund:
+      selector:
+        text:
+    sofort:
+      selector:
+        boolean:
+
+nachholen:
+  fields:
+    sofort:
+      selector:
+        boolean:
+
+assistent_offen:
+  fields:
+    mit_verworfen:
+      selector:
+        boolean:
+
+assistent_entscheiden:
+  fields:
+    gruppe:
+      selector:
+        text:
+    id:
+      selector:
+        text:
+    aktion:
+      selector:
+        text:
+    werte:
+      selector:
+        object:

@@ -1,0 +1,506 @@
+"""Ablauf in Home Assistant: Bons vom peBs Assistenten holen, Buchungen von peBs Kontoauszüge, rechnen, Dienste."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Callable
+import copy
+from datetime import timedelta
+import logging
+import time
+from typing import Any
+
+from homeassistant.config_entries import ConfigEntry
+from homeassistant.core import HomeAssistant, callback
+from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dispatcher_send
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
+
+from . import logik, quellen
+from .const import (
+    ASSISTENT_EREIGNIS_WERTE,
+    ASSISTENT_SIGNAL,
+    DOMAIN,
+    EREIGNIS_NEU,
+    INTERVALL_MIN,
+    KARTE_TYP,
+    KATEGORIE_IDS,
+    KATEGORIEN,
+    KONTO_SIGNAL,
+    KONTO_STANDARD,
+    NACHHOLEN_JE_LAUF,
+    NACHLAUF_S,
+    NAME,
+    SIGNAL_NEU,
+    SPEICHER_SCHLUESSEL,
+    SPEICHER_VERSION,
+    START_VERZOEGERUNG_S,
+    VERSION,
+)
+
+_LOGGER = logging.getLogger(__name__)
+ORTE_S = 10 * 60
+POSITIONEN_TAGE = 92  # so weit zurück liefert „daten“ die Positionen jedes Bons (ältere auf Wunsch)
+VERLAUF_MAX = 24  # Preise je Produkt in „daten“ (alle auf Wunsch)
+
+
+def _karten(knoten: Any, tiefe: int = 0) -> Any:
+    """Alle Karten unter einer Ansicht (auch in Abschnitten, Stapeln und bedingten Karten)."""
+    if tiefe > 10:
+        return
+    if isinstance(knoten, list):
+        for x in knoten:
+            yield from _karten(x, tiefe + 1)
+    elif isinstance(knoten, dict):
+        if tiefe and isinstance(knoten.get("type"), str):
+            yield knoten
+        for wert in knoten.values():
+            if isinstance(wert, (dict, list)):
+                yield from _karten(wert, tiefe + 1)
+
+
+class Kern:
+    """Hält Speicher, Bons und Auswertung."""
+
+    def __init__(self, hass: HomeAssistant, entry: ConfigEntry) -> None:
+        self.hass = hass
+        self.entry = entry
+        self.store: Store = Store(hass, SPEICHER_VERSION, SPEICHER_SCHLUESSEL)
+        self.sp: dict[str, Any] = logik.speicher_leer()
+        self.konto_namen: list[str] = []
+        self.bons: list[dict[str, Any]] = []
+        self.statistik: dict[str, Any] = {}
+        self.stand: dict[str, Any] = {"zeit": None, "laeuft": False, "fehler": [], "quellen": {}}
+        self._abmelden: list[Callable[[], None]] = []
+        self._sperre = asyncio.Lock()
+        self._nachlauf: dict[str, Callable[[], None]] = {}
+        self._orte: dict[str, Any] = {}
+        self._orte_zeit = 0.0
+        self._fuer_konto = ""  # Fingerabdruck der Bons für peBs Kontoauszüge (Ereignis nur bei Änderung)
+
+    # ------------------------------------------------------------ Start und Speicher
+
+    async def async_laden(self) -> None:
+        self.sp = logik.speicher_sauber(await self.store.async_load())
+        self.konto_namen = list(self.sp["einstellungen"].get("konto_namen") or [])
+        await self._rechnen()
+
+    async def async_start(self) -> None:
+        self._abmelden.append(async_call_later(self.hass, START_VERZOEGERUNG_S, self._zeitplan))
+        self._abmelden.append(async_track_time_interval(self.hass, self._zeitplan, timedelta(minutes=INTERVALL_MIN)))
+        for signal, teil in ((ASSISTENT_SIGNAL, "dok"), (KONTO_SIGNAL, "konto")):
+            self._abmelden.append(async_dispatcher_connect(
+                self.hass, signal, callback(lambda *_a, t=teil: self._anstossen(t))))
+        self._abmelden.append(self.hass.bus.async_listen(ASSISTENT_EREIGNIS_WERTE, self._werte_gelesen))
+
+    @callback
+    def async_stop(self) -> None:
+        for weg in self._abmelden:
+            weg()
+        self._abmelden.clear()
+        for weg in self._nachlauf.values():
+            weg()
+        self._nachlauf.clear()
+
+    def _speichern(self) -> None:
+        self.store.async_delay_save(lambda: self.sp, 2)
+
+    @callback
+    def _werte_gelesen(self, event: Any) -> None:
+        if (event.data or {}).get("herkunft") == DOMAIN:
+            self._anstossen("lesen")
+
+    @callback
+    def _anstossen(self, teil: str) -> None:
+        """Eine Quelle hat Neues – kurz sammeln, dann nur sie neu lesen (der Assistent meldet sich oft)."""
+        if teil in self._nachlauf:
+            return
+
+        async def los(_jetzt: Any = None) -> None:
+            self._nachlauf.pop(teil, None)
+            await self.aktualisieren(f"neu:{teil}", teile={teil})
+
+        self._nachlauf[teil] = async_call_later(self.hass, NACHLAUF_S * (3 if teil == "konto" else 1), los)
+
+    async def _zeitplan(self, *_: Any) -> None:
+        await self.aktualisieren("zeitplan")
+
+    def haushalt(self) -> list[str]:
+        """Personen im Haushalt: die Personen in Home Assistant (Anzeigename), wie im peBs Assistent."""
+        namen: list[str] = []
+        for zustand in self.hass.states.async_all("person"):
+            name = str(zustand.attributes.get("friendly_name") or zustand.entity_id.split(".", 1)[-1]).strip()
+            if name and name not in namen:
+                namen.append(name)
+        return sorted(namen)
+
+    # ------------------------------------------------------------ Lesen und Rechnen
+
+    async def aktualisieren(self, grund: str = "hand", teile: set[str] | None = None) -> dict[str, Any]:
+        """Quellen lesen (teile: dok, lesen, konto – ohne: alle) und neu rechnen."""
+        async with self._sperre:
+            teile = teile or {"dok", "lesen", "konto"}
+            self.stand["laeuft"] = True
+            async_dispatcher_send(self.hass, SIGNAL_NEU)
+            fehler: list[str] = []
+            stand: dict[str, Any] = dict(self.stand.get("quellen") or {})
+            zahlen = {"neu": 0, "geaendert": 0, "weg": 0}
+            if "dok" in teile:
+                try:
+                    dok = await quellen.belege_holen(self.hass)
+                    if dok.get("da"):
+                        self._belege_uebernehmen(dok["dokumente"], zahlen)
+                    stand["assistent"] = {"da": bool(dok.get("da")), "alt": bool(dok.get("alt")),
+                                          "kassenzettel": len(dok.get("dokumente") or [])}
+                except quellen.QuelleFehler as err:
+                    fehler.append(str(err))
+            if "lesen" in teile:
+                try:
+                    lesen = await quellen.lesen_holen(self.hass)
+                    if lesen.get("da"):
+                        self._lesen_uebernehmen(lesen["eintraege"], zahlen)
+                    stand["lesen"] = {"da": bool(lesen.get("da")), "auftraege": len(lesen.get("eintraege") or []),
+                                      "naechster_lauf": lesen.get("naechster_lauf") or ""}
+                except quellen.QuelleFehler as err:
+                    fehler.append(str(err))
+            if logik.doppelte_entfernen(self.sp):
+                zahlen["weg"] += 1
+            if "konto" in teile:
+                try:
+                    ko = await quellen.konto_holen(self.hass)
+                    if ko.get("da"):
+                        if ko.get("namen"):
+                            self.konto_namen = ko["namen"]
+                            self.sp["einstellungen"]["konto_namen"] = ko["namen"]
+                        if ko.get("einkaeufe") is not None:
+                            self.sp["buchungen"] = {k: v for k, v in ko["einkaeufe"].items() if k in self.sp["bons"]}
+                    stand["konto"] = {"da": bool(ko.get("da")), "zugeordnet": len(self.sp["buchungen"]),
+                                      "einkaeufe": ko.get("einkaeufe") is not None}
+                except quellen.QuelleFehler as err:
+                    fehler.append(str(err))
+            self._speichern()
+            await self._rechnen()
+            self.stand.update(zeit=dt_util.now().isoformat(timespec="seconds"), laeuft=False, fehler=fehler,
+                              quellen=stand, grund=grund)
+            if fehler:
+                _LOGGER.warning("%s: %s", NAME, "; ".join(fehler))
+        async_dispatcher_send(self.hass, SIGNAL_NEU)
+        self._konto_melden()
+        return {"ok": not fehler, "fehler": "; ".join(fehler), **zahlen, "bons": len(self.sp["bons"])}
+
+    def _belege_uebernehmen(self, dokumente: list[dict[str, Any]], zahlen: dict[str, int]) -> None:
+        """Kassenzettel aus dem Assistenten: neue übernehmen, geänderte erneuern, verschwundene entfernen. Ein Bon, den
+        Claude nach einem Auftrag „neu lesen“ gelesen hat, bleibt so, bis der Assistent ihn neu auswertet."""
+        da: set[str] = set()
+        for d in dokumente:
+            bid = str(d.get("id") or "")
+            if not bid or not isinstance(d.get("einkauf"), dict):
+                continue
+            da.add(bid)
+            gelesen = self.sp["lesen"].get(bid) or {}
+            if gelesen.get("uebernommen") and str(gelesen["uebernommen"]) >= str(d.get("stand") or ""):
+                continue  # die Version aus „neu lesen“ ist neuer als die Auswertung
+            zustand, _h = logik.bon_uebernehmen(self.sp, bid, d["einkauf"], {
+                "quelle": "assistent", "dok": bid, "paperless_id": d.get("paperless_id"), "titel": d.get("titel"),
+                "person": d.get("person"), "stand": d.get("stand"), "datum": d.get("datum")})
+            if zustand in ("neu", "geaendert"):
+                zahlen[zustand] += 1
+        for bid, bon in list(self.sp["bons"].items()):
+            if bon.get("quelle") == "assistent" and bid not in da:
+                self.sp["bons"].pop(bid, None)
+                zahlen["weg"] += 1
+
+    def _lesen_uebernehmen(self, eintraege: list[dict[str, Any]], zahlen: dict[str, int]) -> None:
+        """Antworten auf „Werte lesen“: ältere Kassenzettel (p…) und neu gelesene Bons."""
+        for e in eintraege:
+            bid = str(e.get("schluessel") or "")
+            if not bid:
+                continue
+            merk = self.sp["lesen"].setdefault(bid, {})
+            merk.update(auftrag=e.get("auftrag"), status=e.get("status"), antwort=e.get("antwort") or "",
+                        fehler=e.get("fehler") or "", paperless_id=e.get("paperless_id"))
+            if e.get("status") != "beantwortet" or not isinstance(e.get("einkauf"), dict):
+                continue
+            if merk.get("uebernommen") == (e.get("beantwortet") or "x"):
+                continue
+            alt = self.sp["bons"].get(bid) or {}
+            zustand, hinweise = logik.bon_uebernehmen(self.sp, bid, e["einkauf"], {
+                "quelle": alt.get("quelle") or "lesen", "dok": alt.get("dok") or "",
+                "paperless_id": e.get("paperless_id"), "titel": alt.get("titel") or e.get("titel") or "",
+                "person": alt.get("person") or "", "stand": e.get("beantwortet") or ""})
+            merk["uebernommen"] = e.get("beantwortet") or dt_util.now().isoformat(timespec="seconds")
+            if zustand == "fehler":
+                merk["fehler"] = "; ".join(hinweise) or "Claude hat keine Positionen gelesen."
+            elif zustand in ("neu", "geaendert"):
+                zahlen[zustand] += 1
+                (self.sp["hand"].get(bid) or {}).pop("summe_ok", None)
+
+    @staticmethod
+    def _rechnen_sync(sp: dict[str, Any], konto_namen: list[str], haushalt: list[str], heute: str
+                      ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+        bons = logik.alle_aufbereiten(sp, konto_namen=konto_namen, haushalt=haushalt)
+        return bons, logik.auswerten(sp, bons, heute)
+
+    async def _rechnen(self) -> None:
+        self._rechnung = getattr(self, "_rechnung", 0) + 1
+        nr = self._rechnung
+        bons, statistik = await self.hass.async_add_executor_job(
+            self._rechnen_sync, copy.deepcopy(self.sp), list(self.konto_namen), self.haushalt(),
+            dt_util.now().date().isoformat())
+        if nr == self._rechnung:
+            self.bons, self.statistik = bons, statistik
+
+    def _konto_melden(self) -> None:
+        """peBs Kontoauszüge holt die Bons neu, wenn sich etwas geändert hat, das dort zählt."""
+        abdruck = logik.kurz_id(repr(logik.bons_fuer_konto(self.bons)), laenge=16)
+        if abdruck != self._fuer_konto:
+            erst = not self._fuer_konto
+            self._fuer_konto = abdruck
+            if not erst or self.bons:
+                self.hass.bus.async_fire(EREIGNIS_NEU, {"bons": len(self.bons)})
+
+    async def _nach_aenderung(self) -> None:
+        self._speichern()
+        await self._rechnen()
+        async_dispatcher_send(self.hass, SIGNAL_NEU)
+        self._konto_melden()
+
+    # ------------------------------------------------------------ Ausgaben
+
+    def offen_anzahl(self) -> int:
+        e = logik.entscheidungen(self.sp, self.bons)
+        return e["anzahl"]
+
+    def _bon_fuer_karte(self, b: dict[str, Any], mit_positionen: bool) -> dict[str, Any]:
+        aus = {k: v for k, v in b.items() if k not in ("positionen", "woerter")}
+        if mit_positionen:
+            aus["positionen"] = b["positionen"]
+        return aus
+
+    def daten(self, d: dict[str, Any] | None = None) -> dict[str, Any]:
+        """Alles für die Karte. Positionen nur für Bons der letzten Monate bzw. für ids (sonst wird es zu groß)."""
+        d = d or {}
+        heute = dt_util.now().date().isoformat()
+        ab = logik.datum_iso(d.get("positionen_ab")) or logik.plus_tage(heute, -POSITIONEN_TAGE)
+        bis = logik.datum_iso(d.get("positionen_bis")) or heute
+        ids = {str(x) for x in d.get("ids") or []}
+        bons = [self._bon_fuer_karte(b, b["id"] in ids or ab <= (b["datum"] or heute) <= bis) for b in self.bons]
+        if d.get("nur_bons"):
+            return {"bons": [b for b in bons if b["id"] in ids]}
+        produkt = str(d.get("produkt") or "")
+        statistik = dict(self.statistik)
+        statistik["produkte"] = [p if p["id"] == produkt else {**p, "verlauf": p["verlauf"][-VERLAUF_MAX:]}
+                                 for p in self.statistik.get("produkte") or []]
+        e = logik.entscheidungen(self.sp, self.bons)
+        return {
+            "version": VERSION, "heute": heute, "stand": self.stand, "bons": bons, "positionen_ab": ab,
+            "statistik": statistik,
+            "kategorien": [{**k, "konto": logik.konto_fuer(k["id"], self.sp),
+                            "konto_standard": KONTO_STANDARD.get(k["id"], "")} for k in KATEGORIEN],
+            "konto_namen": logik.konto_namen_einkauf(self.konto_namen), "haushalt": self.haushalt(),
+            "offen": e["anzahl"], "offen_summe": len(e["summe"]), "offen_kategorie": len(e["kategorie"]),
+            "lesen": {bid: {k: v for k, v in x.items() if k in ("status", "antwort", "fehler", "auftrag")}
+                      for bid, x in self.sp["lesen"].items()},
+            "nachholen": self.sp["nachholen"],
+            "assistent": self.hass.services.has_service("pebs_assistent", "einkauf_belege"),
+            "kontoauszuege": self.hass.services.has_service("pebs_kontoauszuege", "daten"),
+        }
+
+    # ------------------------------------------------------------ Dienste
+
+    async def async_dienst(self, name: str, d: dict[str, Any]) -> dict[str, Any]:
+        if name == "daten":
+            return self.daten(d)
+        if name == "aktualisieren":
+            return await self.aktualisieren("hand")
+        if name == "kategorien":
+            return {"ok": True, **logik.kategorien_fuer_claude(self.sp, self.konto_namen)}
+        if name == "bons":
+            ab = logik.datum_iso(d.get("ab"))
+            return {"ok": True, "version": VERSION, "bons": logik.bons_fuer_konto(self.bons, ab)}
+        if name == "position":
+            erg = logik.position_aendern(
+                self.sp, str(d.get("bon") or ""), str(d.get("key") or ""),
+                kategorie=d.get("kategorie") if "kategorie" in d else None,
+                fuer=d.get("fuer") if "fuer" in d else None,
+                produkt=d.get("produkt") if "produkt" in d else None,
+                alle=bool(d.get("alle")), haushalt=self.haushalt())
+            if erg.get("ok"):
+                await self._nach_aenderung()
+            return erg
+        if name == "produkt":
+            werte = {k: d[k] for k in ("name", "sorte", "kategorie", "konto", "inhalt", "inhalt_einheit", "fuer", "zu")
+                     if k in d}
+            if "inhalt" in d and "inhalt_einheit" not in d:
+                werte["inhalt_einheit"] = ""
+            erg = logik.produkt_aendern(self.sp, str(d.get("id") or ""), werte)
+            if erg.get("ok"):
+                await self._nach_aenderung()
+            return erg
+        if name == "bon":
+            werte = {k: d[k] for k in ("aus", "summe_ok", "notiz", "fuer") if k in d}
+            erg = logik.bon_aendern(self.sp, str(d.get("id") or ""), werte, self.haushalt())
+            if erg.get("ok"):
+                await self._nach_aenderung()
+            return erg
+        if name == "konto_zuordnung":
+            erg = logik.kat_konto_setzen(self.sp, str(d.get("kategorie") or ""), d.get("konto"))
+            if erg.get("ok"):
+                await self._nach_aenderung()
+            return erg
+        if name == "nachlesen":
+            return await self._nachlesen(str(d.get("id") or ""), str(d.get("grund") or ""),
+                                         sofort=bool(d.get("sofort")))
+        if name == "nachholen":
+            return await self._nachholen(sofort=bool(d.get("sofort")))
+        if name == "assistent_offen":
+            return self._assistent_offen()
+        if name == "assistent_entscheiden":
+            return await self._assistent_entscheiden(d)
+        return {"ok": False, "fehler": f"Unbekannter Dienst {name}."}
+
+    async def _nachlesen(self, bid: str, grund: str, sofort: bool = False) -> dict[str, Any]:
+        """Claude liest einen Bon noch einmal – mit den Seitenbildern aus Paperless (Werte lesen im Assistenten)."""
+        bon = self.sp["bons"].get(bid)
+        if not bon:
+            return {"ok": False, "fehler": "Diesen Bon gibt es nicht."}
+        if not bon.get("paperless_id"):
+            return {"ok": False, "fehler": "Der Bon liegt nicht in Paperless – Claude kann ihn nicht neu lesen."}
+        b = next((x for x in self.bons if x["id"] == bid), None)
+        hinweis = grund or ("Die Summe der Positionen passt nicht zur Summe auf dem Bon (Positionen "
+                            f"{logik.euro((b or {}).get('pruefung', {}).get('positionen'))}, Bon "
+                            f"{logik.euro((b or {}).get('summe'))}). Lies jede Zeile mit den Bildern genau nach.")
+        erg = await quellen.lesen_beauftragen(self.hass, bid, bon["paperless_id"], bon.get("titel") or
+                                              f"Kassenzettel {bon.get('haendler') or ''} {bon.get('datum') or ''}",
+                                              hinweis, sofort)
+        if erg.get("ok"):
+            self.sp["lesen"][bid] = {**(self.sp["lesen"].get(bid) or {}), "auftrag": erg.get("auftrag"),
+                                     "status": "geplant", "antwort": "", "fehler": ""}
+            await self._nach_aenderung()
+            return {"ok": True, "text": "Claude liest den Bon beim nächsten Lauf neu." if not sofort else
+                    "Claude liest den Bon gleich neu."}
+        return {"ok": False, "fehler": erg.get("fehler") or "Nicht beauftragt."}
+
+    async def _nachholen(self, sofort: bool = False) -> dict[str, Any]:
+        """Ältere Kassenzettel aus Paperless von Claude lesen lassen (über den peBs Assistenten)."""
+        bekannte = sorted({int(b["paperless_id"]) for b in self.sp["bons"].values() if b.get("paperless_id")}
+                          | {int(x["paperless_id"]) for x in self.sp["lesen"].values()
+                             if isinstance(x.get("paperless_id"), int)})
+        erg = await quellen.nachholen(self.hass, bekannte, NACHHOLEN_JE_LAUF, sofort)
+        jetzt = dt_util.now().isoformat(timespec="seconds")
+        if erg.get("ok"):
+            for pid in erg.get("neu") or []:
+                self.sp["lesen"].setdefault(f"p{pid}", {"status": "geplant", "paperless_id": int(pid)})
+            self.sp["nachholen"] = {"zeit": jetzt, "gefunden": erg.get("gefunden", 0), "neu": len(erg.get("neu") or []),
+                                    "rest": erg.get("rest", 0), "dokumenttyp": erg.get("dokumenttyp") or ""}
+            await self._nach_aenderung()
+            neu = len(erg.get("neu") or [])
+            if not neu:
+                text = f"Keine neuen Kassenzettel in Paperless gefunden ({erg.get('gefunden', 0)} bekannt)."
+            else:
+                text = (f"{neu} Kassenzettel an Claude gegeben – sie kommen mit dem nächsten Lauf."
+                        + (f" Danach noch {erg['rest']} – einfach später noch einmal nachholen." if erg.get("rest")
+                           else ""))
+            return {"ok": True, "text": text, **{k: erg.get(k) for k in ("gefunden", "rest")}, "neu": neu}
+        self.sp["nachholen"] = {"zeit": jetzt, "fehler": erg.get("fehler") or "Nicht möglich."}
+        self._speichern()
+        return {"ok": False, "fehler": erg.get("fehler") or "Nicht möglich."}
+
+    # ------------------------------------------------------------ Zu entscheiden (peBs Assistent)
+
+    def _assistent_offen(self) -> dict[str, Any]:
+        lesen_moeglich = self.hass.services.has_service("pebs_assistent", "werte_lesen")
+        e = logik.entscheidungen(self.sp, self.bons, lesen_moeglich=lesen_moeglich)
+        return {"ok": True, "name": NAME, "gruppen": [
+            {"key": "kategorie", "titel": "Einkäufe: Kategorie unklar", "icon": "mdi:cart-outline",
+             "text": "Artikel von Kassenzetteln, die Claude keiner Kategorie zuordnen konnte. Deine Wahl gilt für alle "
+                     "Käufe dieses Produkts – auch für die Aufteilung der Buchung in peBs Kontoauszüge.",
+             "leer": "Alle Artikel haben eine Kategorie.", "eintraege": e["kategorie"], "verworfen": []},
+            {"key": "summe", "titel": "Einkäufe: Summe stimmt nicht", "icon": "mdi:receipt-text-remove-outline",
+             "text": "Kassenzettel, bei denen die gelesenen Positionen nicht die Summe auf dem Bon ergeben. "
+                     "Claude kann sie mit den Seitenbildern neu lesen; „So lassen“ nimmt sie aus der Liste (der Rest "
+                     "bleibt in der Kategorie der Buchung).",
+             "leer": "Bei allen Bons stimmt die Summe.", "eintraege": e["summe"], "verworfen": []},
+        ]}
+
+    async def _assistent_entscheiden(self, d: dict[str, Any]) -> dict[str, Any]:
+        eid = str(d.get("id") or "")
+        aktion = str(d.get("aktion") or "")
+        werte = d.get("werte") or {}
+        art, _, kennung = eid.partition(":")
+        if art == "prod":
+            if aktion == "kategorie":
+                kat = str(werte.get("kategorie") or "")
+                if kat not in KATEGORIE_IDS:
+                    return {"ok": False, "fehler": "Bitte eine Kategorie wählen."}
+                if kennung.startswith("p") and kennung in self.sp["produkte"]:
+                    erg = logik.produkt_aendern(self.sp, kennung, {"kategorie": kat})
+                else:
+                    bon_id, _, key = kennung.partition(":")
+                    erg = logik.position_aendern(self.sp, bon_id, key, kategorie=kat)
+            elif aktion == "so_lassen":
+                self.sp["entschieden"][kennung] = {"so": True, "zeit": dt_util.now().isoformat(timespec="seconds")}
+                erg = {"ok": True, "text": "Bleibt unter „Sonstiges“."}
+            else:
+                return {"ok": False, "fehler": "Unbekannte Aktion."}
+        elif art == "bon":
+            if aktion == "neu_lesen":
+                return await self._nachlesen(kennung, "")
+            if aktion == "summe_ok":
+                erg = logik.bon_aendern(self.sp, kennung, {"summe_ok": True})
+            elif aktion == "aus":
+                erg = logik.bon_aendern(self.sp, kennung, {"aus": True})
+            else:
+                return {"ok": False, "fehler": "Unbekannte Aktion."}
+        else:
+            return {"ok": False, "fehler": "Unbekannter Eintrag."}
+        if erg.get("ok"):
+            await self._nach_aenderung()
+        return {"ok": bool(erg.get("ok")), "text": erg.get("text") or "", "fehler": erg.get("fehler") or ""} \
+            if erg.get("ok") else {"ok": False, "fehler": erg.get("fehler") or "Nicht gespeichert."}
+
+    # ------------------------------------------------------------ Wo stehen die Karten?
+
+    async def ort(self) -> dict[str, Any]:
+        """Wo stehen die Karten (eigene, peBs Kontoauszüge, peBs Assistent)? Erste Fundstelle je Karte, 10 Minuten
+        gemerkt."""
+        if self._orte and time.monotonic() - self._orte_zeit < ORTE_S:
+            return self._orte
+        typen = {KARTE_TYP: "eigen", "custom:pebs-kontoauszuege-karte": "konto",
+                 "custom:pebs-assistent-karte": "assistent"}
+        gefunden: dict[str, Any] = {}
+        try:
+            lovelace = self.hass.data.get("lovelace")
+            dashboards = getattr(lovelace, "dashboards", None)
+            if dashboards is None and isinstance(lovelace, dict):
+                dashboards = lovelace.get("dashboards")
+            panels = self.hass.data.get("frontend_panels") or {}
+            for url_path, dash in list((dashboards or {}).items()):
+                try:
+                    cfg = await dash.async_load(False)
+                except Exception:  # noqa: BLE001 – leeres oder fehlerhaftes Dashboard
+                    continue
+                if not isinstance(cfg, dict):
+                    continue
+                basis = url_path or "lovelace"
+                panel = panels.get(basis) if isinstance(panels, dict) else None
+                dash_titel = str(getattr(panel, "sidebar_title", None) or "").strip() or (
+                    "Übersicht" if basis == "lovelace" else basis)
+                for nr, ansicht in enumerate(cfg.get("views") or []):
+                    if not isinstance(ansicht, dict):
+                        continue
+                    for karte in _karten(ansicht):
+                        schluessel = typen.get(karte["type"])
+                        eng = bool(karte.get("nur_tab"))
+                        if schluessel and (schluessel not in gefunden or (gefunden[schluessel]["eng"] and not eng)):
+                            name = str(ansicht.get("title") or "").strip()
+                            gefunden[schluessel] = {"titel": " › ".join(x for x in (dash_titel, name) if x),
+                                                    "pfad": f"/{basis}/{ansicht.get('path') or nr}", "eng": eng}
+        except Exception:  # noqa: BLE001 – ohne Fundstelle bleibt der Sprung aus
+            _LOGGER.debug("%s: Karten in den Dashboards nicht gefunden", NAME, exc_info=True)
+        for ort in gefunden.values():
+            ort.pop("eng", None)
+        self._orte = gefunden
+        self._orte_zeit = time.monotonic()
+        return gefunden

@@ -1,0 +1,158 @@
+"""Home-Assistant-Teil mit Attrappen: Bons vom Assistenten holen, neu lesen, nachholen, Kontoauszüge, Entscheidungen."""
+
+from __future__ import annotations
+
+import asyncio
+import copy
+
+from conftest import BON_A, HAUSHALT, bons
+import ha_attrappe
+
+from custom_components.pebs_einkaeufe.kern import Kern
+
+
+class Welt:
+    """Erfundener Assistent und erfundene Kontoauszüge als Dienste."""
+
+    def __init__(self) -> None:
+        self.hass = ha_attrappe.FakeHass()
+        for name in HAUSHALT:
+            self.hass.states.setzen(f"person.{name.split()[0].lower()}", "home", {"friendly_name": name})
+        self.dokumente = [{"id": bid, "einkauf": roh, "paperless_id": 100 + i, "titel": f"Kassenzettel {bid}",
+                           "stand": "2026-12-15T10:00:00+01:00", "person": ""}
+                          for i, (bid, roh) in enumerate(bons().items())]
+        self.lesen: list[dict] = []
+        self.auftraege: list[dict] = []
+        self.zuordnung: dict = {}
+        d = self.hass.services
+        d.async_register("pebs_assistent", "offene_dokumente", lambda c: {})
+        d.async_register("pebs_assistent", "einkauf_belege", lambda c: {"ok": True, "dokumente": self.dokumente})
+        d.async_register("pebs_assistent", "werte_lesen", self._werte_lesen)
+        d.async_register("pebs_assistent", "einkauf_nachholen", self._nachholen)
+        d.async_register("pebs_kontoauszuege", "daten", self._konto)
+
+    def _werte_lesen(self, call):
+        if call.data.get("aktion") == "stand":
+            return {"ok": True, "eintraege": copy.deepcopy(self.lesen)}
+        self.auftraege.append(dict(call.data))
+        return {"ok": True, "auftrag": f"q{len(self.auftraege)}"}
+
+    def _nachholen(self, call):
+        neu = [x for x in (201, 202) if x not in call.data.get("bekannte", [])]
+        self.auftraege += [{"paperless_id": x} for x in neu]
+        return {"ok": True, "gefunden": 2, "neu": neu, "rest": 0, "dokumenttyp": "Kassenzettel"}
+
+    def _konto(self, call):
+        return {"kategorien_namen": ["Drogerie/Haarshampoo", "Lebensmittel/Supermarkt"],
+                "einkaeufe": {"zuordnung": self.zuordnung}}
+
+
+def _kern(welt: Welt) -> Kern:
+    return Kern(welt.hass, ha_attrappe.ConfigEntry(welt.hass))
+
+
+def test_bons_holen_rechnen_und_kontoauszuege():
+    async def ablauf():
+        welt = Welt()
+        kern = _kern(welt)
+        await kern.async_laden()
+        ereignisse = []
+        welt.hass.bus.async_listen("pebs_einkaeufe_neu", lambda e: ereignisse.append(e.data))
+        welt.zuordnung = {"d1": {"uid": "fg:1", "datum": "2025-12-13", "konto": "Girokonto", "betrag": -10.65}}
+        erg = await kern.aktualisieren("test")
+        assert erg["ok"] and erg["neu"] == 3 and erg["bons"] == 3
+        assert ereignisse == [{"bons": 3}]
+        d = kern.daten()
+        b1 = next(b for b in d["bons"] if b["id"] == "d1")
+        assert b1["buchung"]["uid"] == "fg:1"
+        assert "positionen" not in b1  # älter als 3 Monate – Positionen nur auf Wunsch
+        assert "positionen" in next(b for b in d["bons"] if b["id"] == "d2")
+        assert kern.daten({"ids": ["d1"], "nur_bons": True})["bons"][0]["positionen"]
+        assert d["haushalt"] == sorted(HAUSHALT) and d["konto_namen"] == ["Drogerie/Haarshampoo",
+                                                                           "Lebensmittel/Supermarkt"]
+        # ohne Änderung kein neues Ereignis für die Kontoauszüge
+        await kern.aktualisieren("test")
+        assert len(ereignisse) == 1
+        zeilen = (await kern.async_dienst("bons", {}))["bons"]
+        assert {z["id"] for z in zeilen} == {"d1", "d2", "d3"}
+        # ein Kassenzettel verschwindet aus dem Assistenten (z. B. gelöscht)
+        welt.dokumente = welt.dokumente[1:]
+        erg = await kern.aktualisieren("test")
+        assert erg["weg"] == 1 and "d1" not in kern.sp["bons"]
+        assert len(ereignisse) == 2
+
+    asyncio.run(ablauf())
+
+
+def test_neu_lesen_und_nachholen():
+    async def ablauf():
+        welt = Welt()
+        roh = copy.deepcopy(BON_A)
+        roh["positionen"].pop(0)  # eine Zeile fehlt – die Summe stimmt nicht
+        welt.dokumente[0]["einkauf"] = roh
+        kern = _kern(welt)
+        await kern.async_laden()
+        await kern.aktualisieren("test")
+        offen = await kern.async_dienst("assistent_offen", {})
+        summe = next(g for g in offen["gruppen"] if g["key"] == "summe")
+        assert [e["id"] for e in summe["eintraege"]] == ["bon:d1"]
+        erg = await kern.async_dienst("assistent_entscheiden", {"gruppe": "summe", "id": "bon:d1",
+                                                                "aktion": "neu_lesen"})
+        assert erg["ok"], erg
+        auftrag = welt.auftraege[-1]
+        assert auftrag["art"] == "einkauf" and auftrag["schluessel"] == "d1" and auftrag["paperless_id"] == 100
+        # solange der Auftrag läuft, steht der Bon nicht mehr unter „Zu entscheiden“
+        offen = await kern.async_dienst("assistent_offen", {})
+        assert not next(g for g in offen["gruppen"] if g["key"] == "summe")["eintraege"]
+        # Claude hat den Bon mit Bildern gelesen – jetzt vollständig
+        welt.lesen = [{"schluessel": "d1", "auftrag": "q1", "status": "beantwortet", "paperless_id": 100,
+                       "beantwortet": "2026-12-17T19:40:00+01:00", "einkauf": copy.deepcopy(BON_A),
+                       "antwort": "Alle Zeilen gelesen."}]
+        await kern.aktualisieren("test")
+        b1 = next(b for b in kern.bons if b["id"] == "d1")
+        assert b1["pruefung"]["stimmt"] and b1["anzahl"] == 4
+        # die ältere Auswertung im Assistenten überschreibt die neu gelesene Fassung nicht
+        await kern.aktualisieren("test", teile={"dok"})
+        assert next(b for b in kern.bons if b["id"] == "d1")["pruefung"]["stimmt"]
+        # ältere Kassenzettel aus Paperless nachholen
+        erg = await kern.async_dienst("nachholen", {})
+        assert erg["ok"] and erg["neu"] == 2 and set(kern.sp["lesen"]) >= {"p201", "p202"}
+        erg = await kern.async_dienst("nachholen", {})
+        assert erg["neu"] == 0  # schon beauftragt
+        welt.lesen.append({"schluessel": "p201", "auftrag": "q3", "status": "beantwortet", "paperless_id": 201,
+                           "beantwortet": "2026-12-17T19:41:00+01:00", "einkauf": copy.deepcopy(BON_A)})
+        await kern.aktualisieren("test", teile={"lesen"})
+        assert kern.sp["bons"]["p201"]["quelle"] == "lesen"
+
+    asyncio.run(ablauf())
+
+
+def test_dienste_aendern_und_entscheiden():
+    async def ablauf():
+        welt = Welt()
+        kern = _kern(welt)
+        await kern.async_laden()
+        await kern.aktualisieren("test")
+        offen = await kern.async_dienst("assistent_offen", {})
+        kat = next(g for g in offen["gruppen"] if g["key"] == "kategorie")["eintraege"]
+        assert len(kat) == 1 and kat[0]["felder"][0]["typ"] == "auswahl"
+        erg = await kern.async_dienst("assistent_entscheiden", {"gruppe": "kategorie", "id": kat[0]["id"],
+                                                                "aktion": "kategorie",
+                                                                "werte": {"kategorie": "haushalt"}})
+        assert erg["ok"], erg
+        offen = await kern.async_dienst("assistent_offen", {})
+        assert not next(g for g in offen["gruppen"] if g["key"] == "kategorie")["eintraege"]
+        b2 = next(b for b in kern.daten()["bons"] if b["id"] == "d2")
+        xy = next(q for q in b2["positionen"] if q["text"] == "XY SPEZIAL")
+        assert xy["kategorie"] == "haushalt"
+        erg = await kern.async_dienst("position", {"bon": "d2", "key": xy["key"], "fuer": "Anna"})
+        assert erg["ok"]
+        assert (await kern.async_dienst("bon", {"id": "d3", "aus": True}))["ok"]
+        assert "d3" not in {z["id"] for z in (await kern.async_dienst("bons", {}))["bons"]}
+        assert (await kern.async_dienst("konto_zuordnung", {"kategorie": "milch",
+                                                             "konto": "Lebensmittel/Supermarkt"}))["ok"]
+        k = await kern.async_dienst("kategorien", {})
+        assert next(x for x in k["kategorien"] if x["id"] == "milch")["konto"] == "Lebensmittel/Supermarkt"
+        assert (await kern.async_dienst("unbekannt", {}))["ok"] is False
+
+    asyncio.run(ablauf())

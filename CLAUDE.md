@@ -1,0 +1,58 @@
+# Hinweise für Claude
+
+## Versionsnummern und Releases
+
+- Jede Änderung an `custom_components/` bekommt eine neue Versionsnummer `x.y.z`: Fehlerbehebung → z, neue Funktion → y, große Umstellung → x.
+- Die Nummer steht an diesen Stellen und muss überall gleich sein (der Test `tests/test_paket.py` prüft das):
+  - `custom_components/pebs_einkaeufe/manifest.json` („version“)
+  - `custom_components/pebs_einkaeufe/const.py` (`VERSION`)
+  - `custom_components/pebs_einkaeufe/frontend/pebs-einkaeufe-karte.js` (`VERSION`)
+- Nach dem Push auf `main` legt die Action „Release“ (`.github/workflows/release.yml`) Tag und GitHub-Release mit dieser Nummer an (ohne „v“). Die Commit-Texte seit dem letzten Release werden zu den Release-Notes – deshalb als Betreff „x.y.z: Was ist neu“ und darunter kurz auf Deutsch, was sich ändert.
+- Ohne neue Nummer gibt es kein Release, und der Marketplace in Home Assistant bietet kein Update an. Tags und Releases nicht von Hand anlegen oder verschieben.
+- In Home Assistant installieren: warten, bis GitHub das Release zeigt (`git ls-remote --tags origin`), dann im Marketplace `update_information` und `download` für dieses Repo, danach Home Assistant neu starten.
+
+## Datenschutz
+
+- Das Repo ist öffentlich: keine echten Namen, Läden aus echten Bons, Beträge, Produkte aus echten Einkäufen, Kartennummern oder Bontexte in Code, Tests oder Commits. Tests nutzen den erfundenen Haushalt in `tests/conftest.py` (Musterstadt, Anna/Ben/Mia Muster).
+- Echte Kassenzettel nur in Home Assistant ansehen; Inhalte nicht in den Chat übernehmen. Gelesen werden sie von der geplanten Claude-Aufgabe des peBs Assistenten, nicht im Chat.
+- Die Integration liest nur (Assistent, Kontoauszüge) und gibt Aufträge „Werte lesen“ an den Assistenten.
+
+## Aufbau
+
+- Reine Logik ohne Home Assistant (`python -m pytest tests`): `logik.py` – Bon prüfen und übernehmen (`bon_sauber`,
+  `bon_uebernehmen`, `summe_pruefen`), Produkte lernen (`produkte_lernen`, `produkt_ziel` folgt `zu`), Bon aufbereiten
+  (`bon_aufbereiten`: Kategorie, Kategorie im Konto, Person, Rabatt verteilt, Grundpreis, `aufteilung` – Reihenfolgen im
+  Docstring), Auswertung (`auswerten`, `produkte_auswerten`, `sorten_auswerten`, `teuerung`), „Zu entscheiden“
+  (`entscheidungen`), Ändern (`position_aendern`, `produkt_aendern`, `bon_aendern`, `kat_konto_setzen`), Speicher prüfen
+  (`speicher_sauber`), `doppelte_entfernen` (Bon aus „Werte lesen“ und aus dem Assistenten zum selben Paperless-Dokument).
+- Home-Assistant-Teil: `kern.py` (Speicher `.storage/pebs_einkaeufe`, Zeitplan, Signale, Dienste, Fundstellen der Karten),
+  `quellen.py` (Dienste der anderen Integrationen), `__init__.py` (Dienste, Websocket `pebs_einkaeufe/ort` und
+  `/abonnieren`, Karte), `sensor.py`, `config_flow.py`, Karte in `frontend/`.
+- Rechnen läuft im Hintergrund-Thread auf einer Kopie (`Kern._rechnen`) – die Logik darf nichts aus Home Assistant anfassen.
+- Kategorien stehen fest in `const.KATEGORIEN` (Reihenfolge zählt, mit `bereich` für die Karte; die Karte bekommt sie über
+  `daten`, Test `test_karte_kennt_die_kategorien_nicht_fest`). Neue Kategorien vor „sonstiges“ anfügen, Kennungen nie
+  ändern (stehen in Produkten und Zuordnungen); jede braucht einen Eintrag in `KONTO_STANDARD`.
+- Kennungen: Bon = Kennung des Dokuments im Assistenten („d…“) bzw. `p<Paperless-Kennung>` (nachgeholt); Position =
+  `logik.positions_schluessel` (`text#n`); Produkt = „p…“; Zuordnung Bonzeile → Produkt je Laden
+  (`zuordnung_schluessel`).
+- Karte: Bausteine „Position halten“, „Rückmeldung beim Speichern“, „Animierter Aktualisieren-Knopf“, „✕ zum Leeren“,
+  „Markieren und kopieren“, „Weitergeben“ sind dieselben wie in allen peBs-Karten (übernommen aus peBs Kostenaufstellung
+  1.6.0) – Änderungen dort hierher mitziehen. Von selbst rollt die Karte nur über `PebsPosition.zeigen` (`_scrollZu`;
+  `_scrollOben` nur für Sprünge aus einer anderen Karte) – kein `scrollIntoView`. Neue Felder aus `daten` in der Karte
+  mit `?.`/`ok()` absichern.
+
+## Zusammenspiel mit anderen peBs-Integrationen (dort mitziehen, wenn sich etwas ändert)
+
+- **peBs Assistent** (ab 1.51.0): liest `pebs_assistent.einkauf_belege` (je Kassenzettel `id`, `einkauf`, `paperless_id`,
+  `titel`, `person`, `stand`, `datum`; Regeln für Claude `logik.EINKAUF_ANLEITUNG` dort), gibt Aufträge über
+  `pebs_assistent.werte_lesen` mit `art: einkauf` (Schlüssel = Bon-Kennung bzw. `p<Paperless-Kennung>`) und
+  `pebs_assistent.einkauf_nachholen` (Dokumenttyp, `bekannte`, `max`); Antworten über `werte_lesen` `stand` (`einkauf`,
+  `einkauf_pruefung`). Der Assistent holt `kategorien` (Feld `einkauf_kategorien`/`einkauf_konto` für Claude) und
+  springt mit `window.pebsEinkaeufe.oeffnen(hass, { bon })`. Signal `pebs_assistent_neu`, Ereignis
+  `pebs_assistent_werte_gelesen` (`herkunft` = pebs_einkaeufe). „Zu entscheiden“ über `assistent_offen`/
+  `assistent_entscheiden` (Felder `typ: "auswahl"`, `details`).
+- **peBs Kontoauszüge** (ab 1.26.0): ruft `bons` (Felder siehe `logik.bons_fuer_konto`) und hört auf
+  `pebs_einkaeufe_neu`; liefert im Teil `einkaeufe` von `pebs_kontoauszuege.daten` die Zuordnung Bon → Buchung (`uid`,
+  `datum`, `konto`, `betrag`, `name`, `grund`, `aufgeteilt`) und in `kategorien_namen` die Kategorien im Konto. Die
+  Karte springt mit `?pebs_suche=` (erstes Wort des Empfängers und Betrag) in deren Karte, deren Karte mit
+  `window.pebsEinkaeufe.oeffnen` hierher. Signal `pebs_kontoauszuege_neu`.

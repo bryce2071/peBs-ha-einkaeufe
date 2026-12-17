@@ -1,0 +1,120 @@
+# peBs Einkäufe
+
+Home-Assistant-Integration: **Kassenzettel bis zum einzelnen Artikel** – was wo gekauft wurde, in welcher
+**Kategorie** (Obst & Gemüse, Milch, Drogerie, Tierbedarf …), **für wen** (Familie oder eine Person im Haushalt), mit
+**Preisverlauf** je Produkt, **Preisvergleich** zwischen Läden, **persönlicher Teuerung** – und mit der **Aufteilung der
+passenden Buchung** in peBs Kontoauszüge nach den Kategorien der Artikel.
+
+## Woher die Kassenzettel kommen
+
+| Quelle | Was | Wie |
+|---|---|---|
+| **peBs Assistent** (ab 1.51.0) | Kassenzettel, die im Assistenten hochgeladen oder über Import-Ordner bzw. Paperless hereinkommen | Claude liest bei der Auswertung jede Zeile (Feld `einkauf`); Dienst `pebs_assistent.einkauf_belege` |
+| **Ältere Kassenzettel in Paperless** | Dokumenttyp „Kassenzettel“, die schon vor 1.51.0 da waren | Karte › Zahnrad › „Jetzt nachholen“ (Dienst `nachholen`) – je Lauf 6 Aufträge „Werte lesen“ (`art: einkauf`) an den Assistenten; Claude liest sie mit der nächsten geplanten Aufgabe |
+| **Neu lesen** | ein Bon, dessen Summe nicht stimmt | „Claude neu lesen lassen“ (Dienst `nachlesen`) – mit den Seitenbildern aus Paperless |
+
+Für Claude kostet das nichts extra: Es ist dieselbe geplante Aufgabe, die im Assistenten die Dokumente auswertet (keine
+KI-Aufrufe aus Home Assistant). Die Regeln für Claude stehen im Assistenten (`logik.EINKAUF_ANLEITUNG`) und kommen mit den
+Daten – die Kategorien dafür liefert diese Integration (Dienst `kategorien`).
+
+So kommen Kassenzettel am besten herein: abfotografieren oder scannen (lange Bons in Teilen – der Assistent macht daraus
+ein Dokument) oder den **eBon** als PDF (viele Ketten schicken ihn per App oder Mail) im Assistenten hochladen bzw. in den
+Import-Ordner legen.
+
+## Was daraus wird
+
+- **Positionen**: Text auf dem Bon, Name, Sorte, Menge (Stück, kg, l), Packungsgröße, Preis, Art (Ware, Pfand, Rabatt),
+  Kategorie, für wen. Rabatte auf den ganzen Einkauf werden anteilig auf die Waren verteilt, Pfand zählt als Pfand.
+- **Produkte**: Jede Bonzeile gehört zu einem Produkt – dieselbe Zeile im selben Laden immer zum selben, sonst über den
+  Namen. Was du einmal festlegst (Kategorie, für wen, welches Produkt eine Zeile ist, zwei Produkte zusammenführen),
+  gilt für alle Käufe, auch künftige.
+- **Grundpreis**: € je kg, Liter, Stück oder Meter – aus der Menge (lose Ware) oder Menge × Packungsgröße. Fehlt die
+  Packungsgröße, trägt man sie am Produkt ein.
+- **Preisverlauf** je Produkt (letzter Preis gegenüber dem Kauf davor, günstigster und teuerster Kauf, seit dem ersten
+  Kauf), **Preisvergleich** je Sorte zwischen den Läden der letzten 12 Monate.
+- **Persönliche Teuerung**: Preis der in den letzten 3 Monaten gekauften Produkte gegenüber demselben Produkt etwa ein
+  Jahr davor (± 2 Monate), gewichtet mit den Ausgaben der letzten 12 Monate – ab 5 vergleichbaren Produkten.
+- **Personen**: von Hand je Artikel, je Produkt oder je Bon; sonst, was Claude erkennt (Babynahrung, Tierfutter …), sonst
+  „für wen der Bon ist“ (Person aus dem Assistenten), sonst die Familie. Haushalt = Personen in Home Assistant.
+
+## Konto: Buchung aufteilen
+
+peBs Kontoauszüge (ab 1.26.0) holt vor jeder Auswertung die Bons (Dienst `bons`), sucht die **Kartenzahlung** dazu
+(genau der Kartenbetrag, bis 7 Tage später, Laden im Text – sonst nur eindeutig) und teilt sie nach `aufteilung` auf:
+je **Kategorie im Konto** ein Teil, centgenau. In der Buchung steht dann der Kassenzettel mit allen Artikeln.
+
+Welche Kategorie im Konto eine Kategorie hier ist, steht in der Karte (Reiter Kategorien › „Kategorie im Konto“, Dienst
+`konto_zuordnung`); Standard: Lebensmittel als Unterkategorien von „Lebensmittel“ (z. B. „Lebensmittel/Obst & Gemüse“),
+sonst passende Kategorien aus Finanzguru („Drogerie/Koerperpflege“, „Haustiere/Futter & Tierbedarf“ …). Je Produkt geht
+auch eine eigene. Was nicht gelesen werden konnte (Summe der Positionen ≠ Summe des Bons), bleibt in der Kategorie der
+Buchung. Bar Bezahltes hat keine Buchung, zählt hier aber mit.
+
+## Zu entscheiden
+
+Im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ (Dienste `assistent_offen`, `assistent_entscheiden`):
+
+- **Kategorie unklar**: Artikel, die Claude keiner Kategorie zuordnen konnte – die Wahl gilt für alle Käufe des Produkts.
+- **Summe stimmt nicht**: „Claude mit Bildern neu lesen lassen“, „So lassen“ oder „Bon nicht mitzählen“.
+
+## Karte
+
+`custom:pebs-einkaeufe-karte` – wird automatisch auf allen Dashboards geladen.
+
+```yaml
+type: custom:pebs-einkaeufe-karte
+titel: Einkäufe      # optional
+tab: uebersicht      # optional: uebersicht, bons, produkte, vergleich, kategorien
+```
+
+- **Übersicht**: Zeitraum (Monat, Vormonat, Jahr, Vorjahr, 12 Monate, alles), Ausgaben, Zahl der Bons, größte Kategorie,
+  persönliche Teuerung; Kategorien als Balken, Säulen je Monat (Lebensmittel, Drogerie & Haushalt, Sonstiges), Läden,
+  teurer und günstiger gewordene Produkte
+- **Bons**: Suche, Filter (Summe prüfen, ohne Buchung, nicht mitgezählt; aus Übersicht und Kategorien auch Kategorie,
+  Laden, Zeitraum), je Monat gruppiert; aufgeklappt die Artikel (Tippen: Kategorie, für wen, Produkt – auf Wunsch für alle
+  Käufe), Summe und Zahlung, Buchung mit Aufteilung und Sprung in die Kontoauszüge, für wen der ganze Einkauf war,
+  Notiz, Kassenzettel ansehen (im Assistenten; nur aus Paperless: für Administratoren direkt), neu lesen lassen, Summe so
+  lassen, nicht mitzählen
+- **Produkte**: Suche, Kategorie, Sortierung (Ausgaben, häufig, teurer geworden, zuletzt gekauft, A–Z); aufgeklappt
+  Preisverlauf (Farbe je Laden), Kennzahlen, alle Käufe mit Sprung zum Bon, Bearbeiten (Name, Sorte, Kategorie,
+  Kategorie im Konto, Packungsgröße, immer für), Zusammenführen
+- **Vergleich**: je Sorte der Grundpreis in jedem Laden (Ø, günstigster, Anzahl, zuletzt) und wie viel günstiger
+- **Kategorien**: je Bereich mit Anteil, aufgeklappt die häufigsten Produkte, **für wen** (Summe und Kategorien je
+  Person), **Kategorie im Konto**
+- Zahnrad: Stand der Quellen, ältere Kassenzettel aus Paperless nachholen
+- Sprung aus anderen Karten: `window.pebsEinkaeufe.oeffnen(hass, { bon | produkt })` bzw. `?pebs_einkauf=<Bon>` /
+  `?pebs_produkt=<Produkt>` – genutzt von peBs Kontoauszüge (Buchung mit Kassenzettel) und dem Assistenten (Chip
+  „N Artikel“ am Kassenbon)
+
+## Dienste
+
+| Dienst | Zweck |
+|---|---|
+| `daten` | alles für die Karte (nur Antwort): Bons (Positionen der letzten 3 Monate, ältere mit `ids`), Statistik, Kategorien mit Kategorie im Konto, Haushalt, offene Entscheidungen, Aufträge „Werte lesen“; `produkt` = ganzer Preisverlauf eines Produkts, `nur_bons` mit `ids` = nur diese Bons |
+| `aktualisieren` | Kassenzettel, Aufträge und Buchungen jetzt neu lesen |
+| `kategorien` | Kategorien und passende Kategorien im Konto für Claude (nur Antwort; holt der Assistent) |
+| `bons` | Bons für peBs Kontoauszüge (nur Antwort; `ab` = Datum) – je Bon `id`, `haendler`, `woerter`, `datum`, `summe`, `karte`, `bar`, `gutschein`, `aufteilung`, `anzahl`, `artikel`, `dok`, `paperless_id`, `stimmt` |
+| `position` | `bon`, `key` und `kategorie` (leer = automatisch), `fuer` („“ = Familie, „*“ = automatisch) oder `produkt` (Kennung oder „neu“); `alle` = am Produkt für alle Käufe |
+| `produkt` | `id` und `name`, `sorte`, `kategorie`, `konto` (Haupt/Unter, leer = wie die Kategorie), `inhalt` + `inhalt_einheit`, `fuer` – oder `zu` (zusammenführen) |
+| `bon` | `id` und `aus`, `summe_ok`, `notiz`, `fuer` („*“ = automatisch) |
+| `konto_zuordnung` | `kategorie`, `konto` (leer = Standard) |
+| `nachlesen` | Bon von Claude neu lesen lassen (`id`, optional `grund`, `sofort`) |
+| `nachholen` | ältere Kassenzettel aus Paperless an Claude geben (`sofort`) |
+| `assistent_offen`, `assistent_entscheiden` | „Zu entscheiden“ im peBs Assistenten |
+
+Ereignis `pebs_einkaeufe_neu`, sobald sich Bons für die Kontoauszüge ändern (dort startet dann eine neue Auswertung).
+Sensor `sensor.pebs_einkaeufe`: Ausgaben laut Kassenzettel im laufenden Monat; Attribute: Bons im Monat, Jahr,
+Kategorien, Teuerung, offene Entscheidungen, letzter Bon.
+
+## Installation
+
+Marketplace (HACS) → Benutzerdefiniertes Repository `https://github.com/bryce2071/peBs-ha-einkaeufe` (Integration) →
+herunterladen → Home Assistant neu starten → Einstellungen › Geräte & Dienste › Integration hinzufügen › „peBs Einkäufe“.
+Dazu: peBs Assistent ab 1.51.0 (liest die Kassenzettel), für die Aufteilung der Buchungen peBs Kontoauszüge ab 1.26.0.
+
+## Datenschutz
+
+Alles bleibt in Home Assistant (`.storage/pebs_einkaeufe`). Die Integration liest nur aus dem Assistenten und den
+Kontoauszügen und gibt Aufträge „Werte lesen“ an den Assistenten; Kartennummern und TSE-Angaben vom Bon übernimmt Claude
+nicht. Die Beispiele in den Tests sind frei erfunden.
+
+Lizenz: MIT
