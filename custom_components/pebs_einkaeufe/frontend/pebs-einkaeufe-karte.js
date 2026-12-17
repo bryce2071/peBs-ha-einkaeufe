@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.0.1";
+  const VERSION = "1.1.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -3251,7 +3251,7 @@
         ${q.produkt ? `<label class="haken"><input type="checkbox" data-f="alle" ${alle ? "checked" : ""}> Für alle Käufe von „${esc(p?.name || q.name)}“ (auch künftige)</label>` : ""}`;
       if (haushalt.length) {
         const fuerVon = q.fuer_von === "hand" || q.fuer_von === "produkt";
-        html += `<div class="klein" style="margin-top:8px">Für wen? <b>${esc(this._personText(q.fuer))}</b>${VON_TEXT[q.fuer_von] ? ` (${esc(VON_TEXT[q.fuer_von])})` : ""}</div>
+        html += `<div class="klein" style="margin-top:8px">Für wen? <b>${esc(this._personText(q.fuer))}</b>${VON_TEXT[q.fuer_von] ? ` (${esc(VON_TEXT[q.fuer_von])})` : ""}${q.fuer ? " · zählt in der Kostenaufstellung bei dieser Person" : ""}</div>
           <div class="kchips"><button class="${!q.fuer ? "an" : ""}" data-aktion="posFuer|"><ha-icon icon="mdi:account-group-outline"></ha-icon>Familie</button>
           ${haushalt.map((n) => `<button class="${q.fuer === n ? "an" : ""}" data-aktion="posFuer|${esc(n)}"><ha-icon icon="mdi:account-outline"></ha-icon>${esc(n)}</button>`).join("")}
           ${fuerVon ? `<button data-aktion="posFuer|*"><ha-icon icon="mdi:restore"></ha-icon>wieder automatisch</button>` : ""}</div>`;
@@ -3411,7 +3411,7 @@
       const z = this._zr() || { kategorien: [], personen: [], summe: 0 };
       const teile = [this._hilfe("kategorien", "So funktioniert's", [
         "Jeder Artikel zählt in genau einer <b>Kategorie</b>. Pfand zählt als Pfand, Rabatte auf den ganzen Einkauf sind anteilig auf die Artikel verteilt.",
-        "<b>Für wen</b>: Claude erkennt manches selbst (Babynahrung, Tierfutter …); sonst gilt, für wen der ganze Bon ist, und sonst die Familie. Ändern lässt sich das je Artikel, je Produkt oder je Bon.",
+        "<b>Für wen</b>: Claude erkennt manches selbst (Babynahrung, Tierfutter …); sonst gilt, für wen der ganze Bon ist, und sonst die Familie. Ändern lässt sich das je Artikel, je Produkt oder je Bon. Artikel mit Person zählen auch in peBs Kostenaufstellung bei dieser Person (neu in 1.1).",
         "<b>Kategorie im Konto</b> (unten): Wie peBs Kontoauszüge die Buchung eines Bons aufteilt. Jede Kategorie hier zeigt auf eine Kategorie dort – Standard ist z. B. „Lebensmittel/Obst & Gemüse“. Trag ein, was zu deinen Kategorien in Finanzguru passt (Vorschläge beim Tippen); leer heißt Standard. „Sonstiges“ bleibt in der Kategorie der Buchung.",
       ])];
       teile.push(`<div class="leiste">${this._zeitraumChips()}</div>`);
@@ -3529,6 +3529,7 @@
         "<b>Woher</b>: Kassenzettel im peBs Assistenten hochladen (Foto, Scan oder eBon-PDF). Claude liest bei der Auswertung jede Zeile mit Preis, Menge, Packungsgröße, Kategorie und Sorte – ohne Kosten für eine KI in Home Assistant. Ältere Kassenzettel aus Paperless holt das Zahnrad nach.",
         "<b>Konto</b>: peBs Kontoauszüge findet die Kartenzahlung zum Bon und teilt sie nach den Kategorien der Artikel auf – in der Buchung steht dann der Kassenzettel mit allen Artikeln, und die Kategorien dort werden genauer.",
         "<b>Lernt mit</b>: Was du einmal änderst (Kategorie eines Produkts, für wen, welches Produkt eine Bonzeile ist), gilt auch für alle künftigen Käufe.",
+        "<b>Kostenaufstellung</b> (neu in 1.1): Artikel, die einer bestimmten Person gelten, zählen in peBs Kostenaufstellung (ab 1.7) in der Gruppe dieser Person – je Kategorie, etwa Drogerie & Friseur oder Kleidung. Was für die Familie ist, bleibt dort draußen. Steht der ganze Kassenzettel dort schon als Beleg oder Buchung, wird er um diese Artikel gekürzt – nichts zählt doppelt.",
         "<b>Preisverlauf und Preisvergleich</b>: je Produkt über die Zeit und je Sorte zwischen den Läden – immer je kg, Liter oder Stück.",
         "Unklares (Artikel ohne Kategorie, Bons, deren Summe nicht stimmt) steht zusätzlich im peBs Assistenten unter „Zu entscheiden“.",
       ]);

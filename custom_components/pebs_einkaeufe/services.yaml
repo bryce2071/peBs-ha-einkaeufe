@@ -26,6 +26,12 @@ bons:
       selector:
         date:
 
+personen:
+  fields:
+    ab:
+      selector:
+        date:
+
 position:
   fields:
     bon:

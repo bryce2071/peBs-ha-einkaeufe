@@ -49,6 +49,15 @@ sonst passende Kategorien aus Finanzguru („Drogerie/Koerperpflege“, „Haust
 auch eine eigene. Was nicht gelesen werden konnte (Summe der Positionen ≠ Summe des Bons), bleibt in der Kategorie der
 Buchung. Bar Bezahltes hat keine Buchung, zählt hier aber mit.
 
+## Kostenaufstellung: Artikel je Person (ab 1.1.0)
+
+peBs Kostenaufstellung (ab 1.7.0) holt mit dem Dienst `personen` je Kassenzettel die Artikel, die einer bestimmten
+Person gelten (nicht der Familie) – je Person und Kategorie, mit den Kategorien im Konto und den Namen der Artikel – und
+zählt sie in der Gruppe dieser Person (Drogerie & Friseur, Kleidung & Schuhe, Lebensmittel & Getränke …). Steht
+derselbe Kassenzettel dort schon als Beleg oder Buchung, wird er um genau diese Artikel gekürzt. Gilt der Beleg im peBs
+Assistent als „für“ eine Person, zählen bei ihr nur die Artikel, die hier für sie sind – deshalb kommen auch gelesene
+Bons ohne Artikel für eine Person mit (leere Liste).
+
 ## Zu entscheiden
 
 Im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ (Dienste `assistent_offen`, `assistent_entscheiden`):
@@ -93,6 +102,7 @@ tab: uebersicht      # optional: uebersicht, bons, produkte, vergleich, kategori
 | `aktualisieren` | Kassenzettel, Aufträge und Buchungen jetzt neu lesen |
 | `kategorien` | Kategorien und passende Kategorien im Konto für Claude (nur Antwort; holt der Assistent) |
 | `bons` | Bons für peBs Kontoauszüge (nur Antwort; `ab` = Datum) – je Bon `id`, `haendler`, `woerter`, `datum`, `summe`, `karte`, `bar`, `gutschein`, `aufteilung`, `anzahl`, `artikel`, `dok`, `paperless_id`, `stimmt` |
+| `personen` | Artikel je Person für peBs Kostenaufstellung (nur Antwort; `ab` = Datum) – je Bon `id`, `dok`, `paperless_id`, `datum`, `haendler`, `summe`, `karte`, `buchung` (Kennung in peBs Kontoauszüge), `buchung_betrag`, `aufteilung` (wie für peBs Kontoauszüge) und `personen` [{`name`, `betrag`, `teile` [{`kategorie`, `name`, `konto`, `betrag`, `artikel` [{`name`, `betrag`}], `von`}]}] – ein Teil je Kategorie und Kategorie im Konto; Bons ohne Artikel für eine Person mit leerer Liste |
 | `position` | `bon`, `key` und `kategorie` (leer = automatisch), `fuer` („“ = Familie, „*“ = automatisch) oder `produkt` (Kennung oder „neu“); `alle` = am Produkt für alle Käufe |
 | `produkt` | `id` und `name`, `sorte`, `kategorie`, `konto` (Haupt/Unter, leer = wie die Kategorie), `inhalt` + `inhalt_einheit`, `fuer` – oder `zu` (zusammenführen) |
 | `bon` | `id` und `aus`, `summe_ok`, `notiz`, `fuer` („*“ = automatisch) |

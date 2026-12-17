@@ -596,6 +596,46 @@ def bons_fuer_konto(bons: list[dict[str, Any]], ab: str = "") -> list[dict[str, 
     return aus
 
 
+# ---------------------------------------------------------------- Für peBs Kostenaufstellung (ab 1.1.0)
+
+def personen_fuer_kosten(bons: list[dict[str, Any]], ab: str = "") -> list[dict[str, Any]]:
+    """Je Bon die Artikel, die einer bestimmten Person gelten (nicht der Familie) – je Person in Teilen nach Kategorie
+    und Kategorie im Konto (die Kostenaufstellung ordnet danach ihre Kategorie zu und kürzt Beleg bzw. Buchung desselben
+    Bons um genau diese Artikel – bei einer aufgeteilten Buchung den Teil mit derselben Kategorie im Konto, deshalb auch
+    die ganze ``aufteilung`` wie für peBs Kontoauszüge). Bons, die nicht mitzählen, fehlen; Bons ohne Artikel für eine
+    Person kommen mit leerer Liste – so weiß die Kostenaufstellung, dass der Kassenzettel gelesen ist (ein Beleg „für“
+    eine Person zählt dort dann nur mit den Artikeln, die wirklich für sie sind)."""
+    aus = []
+    for b in bons:
+        if b["aus"] or not b["datum"] or (ab and b["datum"] < ab):
+            continue
+        je: dict[str, dict[str, Any]] = {}
+        for q in b["positionen"]:
+            if q["typ"] != "ware" or not q.get("fuer") or abs(q.get("netto") or 0) < 0.005:
+                continue
+            p = je.setdefault(q["fuer"], {"name": q["fuer"], "betrag": 0.0, "teile": {}})
+            t = p["teile"].setdefault((q["kategorie"], q["konto"]), {
+                "kategorie": q["kategorie"], "name": kategorie_name(q["kategorie"]), "konto": q["konto"], "betrag": 0.0,
+                "artikel": [], "von": []})
+            t["betrag"] += q["netto"]
+            if len(t["artikel"]) < 30:
+                t["artikel"].append({"name": q["name"], "betrag": r2(q["netto"])})
+            if q.get("fuer_von") and q["fuer_von"] not in t["von"]:
+                t["von"].append(q["fuer_von"])
+            p["betrag"] += q["netto"]
+        bu = b.get("buchung") or {}
+        aus.append({
+            "id": b["id"], "dok": b["dok"], "paperless_id": b["paperless_id"], "datum": b["datum"],
+            "haendler": b["haendler"], "summe": b["summe"], "karte": b["karte"],
+            "buchung": str(bu.get("uid") or ""), "buchung_betrag": bu.get("betrag"),
+            "aufteilung": [dict(x) for x in b["aufteilung"]],
+            "personen": [{"name": p["name"], "betrag": r2(p["betrag"]),
+                          "teile": [{**t, "betrag": r2(t["betrag"])} for t in p["teile"].values()]}
+                         for p in je.values()],
+        })
+    return aus
+
+
 # ---------------------------------------------------------------- Auswertung
 
 def _kaeufe(bons: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:

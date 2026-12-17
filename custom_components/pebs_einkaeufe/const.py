@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "pebs_einkaeufe"
 NAME: Final = "peBs Einkäufe"
-VERSION: Final = "1.0.1"
+VERSION: Final = "1.1.0"
 
 SPEICHER_SCHLUESSEL: Final = DOMAIN
 SPEICHER_VERSION: Final = 1
@@ -39,6 +39,7 @@ DIENST_DATEN: Final = "daten"
 DIENST_AKTUALISIEREN: Final = "aktualisieren"
 DIENST_KATEGORIEN: Final = "kategorien"
 DIENST_BONS: Final = "bons"
+DIENST_PERSONEN: Final = "personen"  # ab 1.1.0: Artikel je Person für peBs Kostenaufstellung
 DIENST_POSITION: Final = "position"
 DIENST_PRODUKT: Final = "produkt"
 DIENST_BON: Final = "bon"
@@ -47,10 +48,10 @@ DIENST_NACHLESEN: Final = "nachlesen"
 DIENST_NACHHOLEN: Final = "nachholen"
 DIENST_ASSISTENT_OFFEN: Final = "assistent_offen"
 DIENST_ASSISTENT_ENTSCHEIDEN: Final = "assistent_entscheiden"
-DIENSTE: Final = (DIENST_DATEN, DIENST_AKTUALISIEREN, DIENST_KATEGORIEN, DIENST_BONS, DIENST_POSITION, DIENST_PRODUKT,
-                  DIENST_BON, DIENST_KONTO, DIENST_NACHLESEN, DIENST_NACHHOLEN, DIENST_ASSISTENT_OFFEN,
+DIENSTE: Final = (DIENST_DATEN, DIENST_AKTUALISIEREN, DIENST_KATEGORIEN, DIENST_BONS, DIENST_PERSONEN, DIENST_POSITION,
+                  DIENST_PRODUKT, DIENST_BON, DIENST_KONTO, DIENST_NACHLESEN, DIENST_NACHHOLEN, DIENST_ASSISTENT_OFFEN,
                   DIENST_ASSISTENT_ENTSCHEIDEN)
-NUR_ANTWORT: Final = (DIENST_DATEN, DIENST_KATEGORIEN, DIENST_BONS, DIENST_ASSISTENT_OFFEN)
+NUR_ANTWORT: Final = (DIENST_DATEN, DIENST_KATEGORIEN, DIENST_BONS, DIENST_PERSONEN, DIENST_ASSISTENT_OFFEN)
 
 # Kategorien der Positionen. Kennungen nie ändern (stehen in Produkten, Korrekturen und bei Claude); neue hinten vor
 # „sonstiges“ anfügen. bereich: lebensmittel | haushalt | sonstiges (Gruppen in der Karte). konto: Kategorie in peBs

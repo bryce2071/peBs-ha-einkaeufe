@@ -324,6 +324,9 @@ class Kern:
         if name == "bons":
             ab = logik.datum_iso(d.get("ab"))
             return {"ok": True, "version": VERSION, "bons": logik.bons_fuer_konto(self.bons, ab)}
+        if name == "personen":  # ab 1.1.0 für peBs Kostenaufstellung: Artikel je Person
+            ab = logik.datum_iso(d.get("ab"))
+            return {"ok": True, "version": VERSION, "bons": logik.personen_fuer_kosten(self.bons, ab)}
         if name == "position":
             erg = logik.position_aendern(
                 self.sp, str(d.get("bon") or ""), str(d.get("key") or ""),

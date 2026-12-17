@@ -52,6 +52,12 @@
   springt mit `window.pebsEinkaeufe.oeffnen(hass, { bon })`. Signal `pebs_assistent_neu`, Ereignis
   `pebs_assistent_werte_gelesen` (`herkunft` = pebs_einkaeufe). „Zu entscheiden“ über `assistent_offen`/
   `assistent_entscheiden` (Felder `typ: "auswahl"`, `details`).
+- **peBs Kostenaufstellung** (ab 1.7.0, Einkäufe ab 1.1.0): ruft `personen` (Felder siehe
+  `logik.personen_fuer_kosten`; alle gelesenen Bons, ohne Artikel für eine Person mit leerer Liste) und hört auf das
+  Signal `pebs_einkaeufe_neu`; bildet daraus Posten je Bon, Person und Kategorie und kürzt Beleg bzw. Buchung desselben
+  Bons um diese Artikel (Teile einer aufgeteilten Buchung über `aufteilung` und die Kategorie im Konto je Teil). Ändern
+  sich Felder oder Antwort, dort (`quellen.einkaeufe_holen`, `logik._einkauf_posten`, `logik.einkauf_abgleichen`)
+  mitziehen.
 - **peBs Kontoauszüge** (ab 1.26.0): ruft `bons` (Felder siehe `logik.bons_fuer_konto`) und hört auf
   `pebs_einkaeufe_neu`; liefert im Teil `einkaeufe` von `pebs_kontoauszuege.daten` die Zuordnung Bon → Buchung (`uid`,
   `datum`, `konto`, `betrag`, `name`, `grund`, `aufgeteilt`) und in `kategorien_namen` die Kategorien im Konto. Die

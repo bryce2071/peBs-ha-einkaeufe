@@ -57,6 +57,16 @@
         }
       }
     },
+    "personen": {
+      "name": "Artikel je Person für peBs Kostenaufstellung",
+      "description": "Je Kassenzettel die Artikel, die einer bestimmten Person gelten – je Person nach Kategorie und Kategorie im Konto; gelesene Bons ohne solche Artikel mit leerer Liste (nur Antwort).",
+      "fields": {
+        "ab": {
+          "name": "Ab",
+          "description": "Nur Bons ab diesem Tag."
+        }
+      }
+    },
     "position": {
       "name": "Position ändern",
       "description": "Kategorie, Person oder Produkt einer Position – mit alle für alle Käufe des Produkts.",

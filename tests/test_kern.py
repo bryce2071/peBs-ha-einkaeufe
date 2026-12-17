@@ -75,6 +75,12 @@ def test_bons_holen_rechnen_und_kontoauszuege():
         assert len(ereignisse) == 1
         zeilen = (await kern.async_dienst("bons", {}))["bons"]
         assert {z["id"] for z in zeilen} == {"d1", "d2", "d3"}
+        # ab 1.1.0 für peBs Kostenaufstellung: Artikel je Person (das Shampoo für Mia), mit der Buchung des Bons
+        personen = await kern.async_dienst("personen", {})
+        assert personen["ok"] and {b["id"] for b in personen["bons"]} == {"d1", "d2", "d3"}
+        mit = [b for b in personen["bons"] if b["personen"]]
+        assert [b["id"] for b in mit] == ["d1"] and mit[0]["personen"][0]["name"] == "Mia Muster"
+        assert mit[0]["buchung"] == "fg:1"
         # ein Kassenzettel verschwindet aus dem Assistenten (z. B. gelöscht)
         welt.dokumente = welt.dokumente[1:]
         erg = await kern.aktualisieren("test")

@@ -193,3 +193,36 @@ def test_kategorien_fuer_claude_nur_einkaufskategorien():
     assert k["konto"] == ["Drogerie/Haarshampoo", "Drogerie/Koerperpflege", "Haustiere/Aquarium",
                           "Lebensmittel/Supermarkt"]
     assert k["kategorien"][0]["konto"] == "Lebensmittel/Obst & Gemüse"
+
+
+def test_artikel_je_person_fuer_die_kostenaufstellung():
+    """Ab 1.1.0: nur Artikel einer bestimmten Person, je Person und Kategorie, mit Kategorie im Konto."""
+    sp = _sp()
+    # ohne Artikel für eine Person: mit leerer Liste (der Kassenzettel ist gelesen)
+    vorher = {b["id"]: b for b in logik.personen_fuer_kosten(logik.alle_aufbereiten(sp, konto_namen=KONTO,
+                                                                                    haushalt=HAUSHALT))}
+    assert vorher["d2"]["personen"] == [] and vorher["d2"]["aufteilung"]
+    # BON_B: der unbekannte Artikel von Hand für Ben – für alle Käufe dieses Produkts
+    b2 = _bon(sp, "d2")
+    xy = next(q for q in b2["positionen"] if q["text"] == "XY SPEZIAL")
+    assert logik.position_aendern(sp, "d2", xy["key"], fuer="Ben", haushalt=HAUSHALT)["ok"]
+    # BON_C: ein Bon nicht mitzählen – fällt heraus, auch wenn er einer Person gilt
+    assert logik.bon_aendern(sp, "d3", {"fuer": "Anna", "aus": True}, HAUSHALT)["ok"]
+    alle = logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT)
+    liste = {b["id"]: b for b in logik.personen_fuer_kosten(alle)}
+    assert set(liste) == {"d1", "d2"}
+    mia = liste["d1"]["personen"]
+    assert [p["name"] for p in mia] == ["Mia Muster"]
+    teil = mia[0]["teile"][0]
+    assert teil["kategorie"] == "drogerie" and teil["konto"] == "Drogerie/Haarshampoo" and teil["von"] == ["claude"]
+    assert teil["artikel"] == [{"name": "Muster Shampoo 300 ml", "betrag": teil["betrag"]}]
+    # der Rabatt auf den ganzen Einkauf ist anteilig eingerechnet
+    assert 0 < teil["betrag"] < 3.95 and mia[0]["betrag"] == teil["betrag"]
+    # die ganze Aufteilung wie für peBs Kontoauszüge (damit die Kostenaufstellung den passenden Teil findet)
+    assert liste["d1"]["aufteilung"] == next(b for b in alle if b["id"] == "d1")["aufteilung"]
+    assert any(x["kategorie"] == "Drogerie/Haarshampoo" for x in liste["d1"]["aufteilung"])
+    ben = liste["d2"]["personen"][0]
+    assert ben["name"] == "Ben Muster" and ben["teile"][0]["von"] == ["hand"] and ben["betrag"] == 3.70
+    assert liste["d2"]["karte"] == 5.07 and liste["d2"]["summe"] == 7.07
+    # ab einem Tag
+    assert [b["id"] for b in logik.personen_fuer_kosten(alle, "2026-01-01")] == ["d2"]

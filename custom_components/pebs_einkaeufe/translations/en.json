@@ -57,6 +57,16 @@
         }
       }
     },
+    "personen": {
+      "name": "Items per person for peBs Kostenaufstellung",
+      "description": "Per receipt the items bought for a particular person – per person by category and account category; receipts read without such items come with an empty list (response only).",
+      "fields": {
+        "ab": {
+          "name": "From",
+          "description": "Only receipts from this day."
+        }
+      }
+    },
     "position": {
       "name": "Change line item",
       "description": "Category, person or product of a line item – with alle for all purchases of the product.",
