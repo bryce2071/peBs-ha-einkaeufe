@@ -47,7 +47,8 @@
   `titel`, `person`, `stand`, `datum`; Regeln für Claude `logik.EINKAUF_ANLEITUNG` dort), gibt Aufträge über
   `pebs_assistent.werte_lesen` mit `art: einkauf` (Schlüssel = Bon-Kennung bzw. `p<Paperless-Kennung>`) und
   `pebs_assistent.einkauf_nachholen` (Dokumenttyp, `bekannte`, `max`); Antworten über `werte_lesen` `stand` (`einkauf`,
-  `einkauf_pruefung`). Der Assistent holt `kategorien` (Feld `einkauf_kategorien`/`einkauf_konto` für Claude) und
+  `einkauf_pruefung`; ab Assistent 1.51.1 `dok` = Dokument im Assistenten zur selben Paperless-Kennung – dann öffnet
+  „Kassenzettel ansehen“ dort statt über Paperless). Der Assistent holt `kategorien` (Feld `einkauf_kategorien`/`einkauf_konto` für Claude) und
   springt mit `window.pebsEinkaeufe.oeffnen(hass, { bon })`. Signal `pebs_assistent_neu`, Ereignis
   `pebs_assistent_werte_gelesen` (`herkunft` = pebs_einkaeufe). „Zu entscheiden“ über `assistent_offen`/
   `assistent_entscheiden` (Felder `typ: "auswahl"`, `details`).

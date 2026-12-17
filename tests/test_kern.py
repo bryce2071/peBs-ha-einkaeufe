@@ -122,7 +122,14 @@ def test_neu_lesen_und_nachholen():
         welt.lesen.append({"schluessel": "p201", "auftrag": "q3", "status": "beantwortet", "paperless_id": 201,
                            "beantwortet": "2026-12-17T19:41:00+01:00", "einkauf": copy.deepcopy(BON_A)})
         await kern.aktualisieren("test", teile={"lesen"})
-        assert kern.sp["bons"]["p201"]["quelle"] == "lesen"
+        assert kern.sp["bons"]["p201"]["quelle"] == "lesen" and not kern.sp["bons"]["p201"]["dok"]
+        # ab Assistent 1.51.1 kommt die Kennung des Dokuments im Assistenten mit – auch für schon übernommene
+        welt.lesen[-1]["dok"] = "d77"
+        welt.lesen.append({"schluessel": "p202", "auftrag": "q4", "status": "beantwortet", "paperless_id": 202,
+                           "beantwortet": "2026-12-17T19:42:00+01:00", "einkauf": copy.deepcopy(BON_A), "dok": "d78"})
+        await kern.aktualisieren("test", teile={"lesen"})
+        assert kern.sp["bons"]["p201"]["dok"] == "d77" and kern.sp["bons"]["p202"]["dok"] == "d78"
+        assert next(b for b in kern.bons if b["id"] == "p202")["dok"] == "d78"
 
     asyncio.run(ablauf())
 
@@ -154,5 +161,31 @@ def test_dienste_aendern_und_entscheiden():
         k = await kern.async_dienst("kategorien", {})
         assert next(x for x in k["kategorien"] if x["id"] == "milch")["konto"] == "Lebensmittel/Supermarkt"
         assert (await kern.async_dienst("unbekannt", {}))["ok"] is False
+
+    asyncio.run(ablauf())
+
+
+def test_kontoauszuege_alt_oder_noch_nicht_ausgewertet():
+    """Ältere peBs Kontoauszüge kennen den Teil „einkaeufe“ nicht (alt); neuere liefern ihn erst nach der nächsten
+    Auswertung (None) – dann ist es nicht „zu alt“."""
+    async def ablauf():
+        welt = Welt()
+
+        def alt(call):
+            if "einkaeufe" in (call.data.get("teile") or []):
+                raise ValueError("unbekannter Teil")
+            return {"kategorien_namen": ["Lebensmittel/Supermarkt"]}
+
+        welt.hass.services.async_register("pebs_kontoauszuege", "daten", alt)
+        kern = _kern(welt)
+        await kern.async_laden()
+        await kern.aktualisieren("test")
+        k = kern.stand["quellen"]["konto"]
+        assert k["da"] and k["alt"] and not k["einkaeufe"]
+        neu = {"kategorien_namen": ["Lebensmittel/Supermarkt"], "einkaeufe": None}
+        welt.hass.services.async_register("pebs_kontoauszuege", "daten", lambda c: neu)
+        await kern.aktualisieren("test")
+        k = kern.stand["quellen"]["konto"]
+        assert k["da"] and not k["alt"] and not k["einkaeufe"]
 
     asyncio.run(ablauf())

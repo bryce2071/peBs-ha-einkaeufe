@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.0.0";
+  const VERSION = "1.0.1";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -3482,7 +3482,10 @@
       const zeilen = [
         ["mdi:robot-outline", "peBs Assistent", q.assistent?.da ? `${q.assistent.kassenzettel || 0} Kassenzettel ausgewertet` : (q.assistent?.alt ? "zu alt – bitte auf 1.51.0 aktualisieren" : "nicht eingerichtet")],
         ["mdi:image-search-outline", "Werte lesen (ältere Bons, neu lesen)", q.lesen?.da ? `${q.lesen.auftraege || 0} Aufträge${q.lesen.naechster_lauf ? ` · nächster Lauf ${esc(zeit(q.lesen.naechster_lauf))}` : ""}` : "–"],
-        ["mdi:bank-outline", "peBs Kontoauszüge", q.konto?.da ? (q.konto.einkaeufe ? `${q.konto.zugeordnet || 0} Bons einer Buchung zugeordnet` : "zu alt – ab 1.26.0 teilt es Buchungen auf") : "nicht eingerichtet"],
+        ["mdi:bank-outline", "peBs Kontoauszüge", !q.konto?.da ? "nicht eingerichtet"
+          : q.konto.einkaeufe ? `${q.konto.zugeordnet || 0} Bons einer Buchung zugeordnet`
+            : q.konto.alt ? "zu alt – ab 1.26.0 teilt es Buchungen auf"
+              : "verbunden – die Zuordnung kommt mit der nächsten Auswertung der Kontoauszüge"],
       ];
       const fehler = (d.stand?.fehler || []).filter(Boolean);
       return `<div class="einst">

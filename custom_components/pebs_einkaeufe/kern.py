@@ -175,7 +175,8 @@ class Kern:
                             self.sp["einstellungen"]["konto_namen"] = ko["namen"]
                         if ko.get("einkaeufe") is not None:
                             self.sp["buchungen"] = {k: v for k, v in ko["einkaeufe"].items() if k in self.sp["bons"]}
-                    stand["konto"] = {"da": bool(ko.get("da")), "zugeordnet": len(self.sp["buchungen"]),
+                    stand["konto"] = {"da": bool(ko.get("da")), "alt": bool(ko.get("alt")),
+                                      "zugeordnet": len(self.sp["buchungen"]),
                                       "einkaeufe": ko.get("einkaeufe") is not None}
                 except quellen.QuelleFehler as err:
                     fehler.append(str(err))
@@ -220,13 +221,17 @@ class Kern:
             merk = self.sp["lesen"].setdefault(bid, {})
             merk.update(auftrag=e.get("auftrag"), status=e.get("status"), antwort=e.get("antwort") or "",
                         fehler=e.get("fehler") or "", paperless_id=e.get("paperless_id"))
+            # liegt der Kassenzettel auch als Dokument im Assistenten (ab Assistent 1.51.1: dok), dort öffnen
+            dok = str(e.get("dok") or "")
+            if dok and bid in self.sp["bons"] and not self.sp["bons"][bid].get("dok"):
+                self.sp["bons"][bid]["dok"] = dok
             if e.get("status") != "beantwortet" or not isinstance(e.get("einkauf"), dict):
                 continue
             if merk.get("uebernommen") == (e.get("beantwortet") or "x"):
                 continue
             alt = self.sp["bons"].get(bid) or {}
             zustand, hinweise = logik.bon_uebernehmen(self.sp, bid, e["einkauf"], {
-                "quelle": alt.get("quelle") or "lesen", "dok": alt.get("dok") or "",
+                "quelle": alt.get("quelle") or "lesen", "dok": alt.get("dok") or dok,
                 "paperless_id": e.get("paperless_id"), "titel": alt.get("titel") or e.get("titel") or "",
                 "person": alt.get("person") or "", "stand": e.get("beantwortet") or ""})
             merk["uebernommen"] = e.get("beantwortet") or dt_util.now().isoformat(timespec="seconds")

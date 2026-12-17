@@ -65,18 +65,21 @@ async def lesen_holen(hass: HomeAssistant) -> dict[str, Any]:
 
 
 async def konto_holen(hass: HomeAssistant) -> dict[str, Any]:
-    """Kategorien und die Zuordnung Bon → Buchung aus peBs Kontoauszüge (einkaeufe None: zu alt)."""
+    """Kategorien und die Zuordnung Bon → Buchung aus peBs Kontoauszüge. einkaeufe None: zu alt (``alt``) oder noch
+    keine Auswertung, seit es diese Integration gibt (dann kommt die Zuordnung mit der nächsten)."""
     if not hass.services.has_service(KONTO_DOMAIN, "daten"):
         return {"da": False}
+    alt = False
     try:
         r = await _dienst(hass, KONTO_DOMAIN, "daten", {"teile": ["kategorien_namen", "einkaeufe"]})
     except QuelleFehler:
         # ältere peBs Kontoauszüge kennen den Teil „einkaeufe“ noch nicht – dann nur die Kategorien
+        alt = True
         r = await _dienst(hass, KONTO_DOMAIN, "daten", {"teile": ["kategorien_namen"]})
     r = r or {}
     namen = [str(n) for n in r.get("kategorien_namen") or [] if n]
     einkaeufe = r.get("einkaeufe")
-    return {"da": True, "namen": namen,
+    return {"da": True, "alt": alt, "namen": namen,
             "einkaeufe": ((einkaeufe or {}).get("zuordnung") or {}) if isinstance(einkaeufe, dict) else None}
 
 
