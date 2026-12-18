@@ -69,7 +69,7 @@
     },
     "position": {
       "name": "Position ändern",
-      "description": "Kategorie, Person oder Produkt einer Position – mit alle für alle Käufe des Produkts.",
+      "description": "Kategorie, Person oder Produkt einer Position – mit alle für alle Käufe des Produkts. Mit dazu wird eine Zeile ohne Namen einem Artikel desselben Bons zugezählt.",
       "fields": {
         "bon": {
           "name": "Bon",
@@ -94,6 +94,10 @@
         "alle": {
           "name": "Für alle Käufe",
           "description": "Am Produkt speichern (gilt für alle Käufe)."
+        },
+        "dazu": {
+          "name": "Zuzählen zu",
+          "description": "Schlüssel des Artikels, zu dem die Zeile ohne Namen gehört (leer: wieder trennen)."
         }
       }
     },

@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "pebs_einkaeufe"
 NAME: Final = "peBs Einkäufe"
-VERSION: Final = "1.3.0"
+VERSION: Final = "1.4.0"
 
 SPEICHER_SCHLUESSEL: Final = DOMAIN
 SPEICHER_VERSION: Final = 1
@@ -142,5 +142,9 @@ MAX_POSITIONEN: Final = 200  # je Bon
 SUMME_TOLERANZ: Final = 0.05  # € – darüber stimmt die Summe der Positionen nicht mit dem Bon überein
 DOPPELT_MINUTEN: Final = 15  # ab 1.2.0: gleiche Bons mit Uhrzeit höchstens so weit auseinander (Papierbon und eBon)
 ZU_ENTSCHEIDEN_MAX: Final = 40
+# ab 1.4.0: Zeile ohne Namen einem Artikel zuzählen – Betrag = ganzes Vielfaches seines Stückpreises (± 1 Cent)
+DAZU_TOLERANZ: Final = 0.011
+DAZU_MAX_STUECK: Final = 12
+DAZU_VORSCHLAEGE: Final = 2  # so viele Artikel bekommen in „Zu entscheiden“ einen eigenen Knopf
 NACHHOLEN_JE_LAUF: Final = 6  # ältere Kassenzettel aus Paperless, die Claude je Lauf liest
 DOKUMENTTYP_STANDARD: Final = "Kassenzettel"

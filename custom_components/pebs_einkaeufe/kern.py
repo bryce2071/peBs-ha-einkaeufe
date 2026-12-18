@@ -332,6 +332,12 @@ class Kern:
         if name == "personen":  # ab 1.1.0 für peBs Kostenaufstellung: Artikel je Person
             ab = logik.datum_iso(d.get("ab"))
             return {"ok": True, "version": VERSION, "bons": logik.personen_fuer_kosten(self.bons, ab)}
+        if name == "position" and "dazu" in d:  # ab 1.4.0: Zeile ohne Namen einem Artikel zuzählen („“ = trennen)
+            erg = logik.position_dazu(self.sp, str(d.get("bon") or ""), str(d.get("key") or ""),
+                                      str(d.get("dazu") or ""))
+            if erg.get("ok"):
+                await self._nach_aenderung()
+            return erg
         if name == "position":
             erg = logik.position_aendern(
                 self.sp, str(d.get("bon") or ""), str(d.get("key") or ""),
@@ -434,12 +440,20 @@ class Kern:
         e = logik.entscheidungen(self.sp, self.bons, lesen_moeglich=lesen_moeglich)
         return {"ok": True, "name": NAME, "gruppen": [
             {"key": "kategorie", "titel": "Einkäufe: Kategorie unklar", "icon": "mdi:cart-outline",
+             # ab 1.4.0 in Absätzen (peBs Assistent ab 1.53.1 zeigt jede Zeile als eigenen Punkt)
              "text": "Artikel von Kassenzetteln, die Claude keiner Kategorie zuordnen konnte. „Dokument anzeigen“ "
-                     "zeigt den Kassenzettel dazu (mit „Übernehmen“ steht er gleich über der Auswahl). Deine Wahl gilt "
-                     "für alle Käufe dieses Produkts – auch für die Aufteilung der Buchung in peBs Kontoauszüge. "
-                     "Zeilen, die Claude nicht lesen konnte, entscheidest du einzeln: Der Hinweis sagt, zwischen "
-                     "welchen Zeilen sie auf dem Bon steht; Kategorie wählen und, wenn du es dort lesen kannst, unter "
-                     "„Was ist es?“ den Namen eintippen – dann wird daraus ein Produkt.",
+                     "zeigt den Kassenzettel dazu.\n"
+                     "„Kategorie wählen …“ öffnet die Auswahl (der Kassenzettel steht dann gleich darüber). Deine Wahl "
+                     "gilt für alle Käufe dieses Produkts – auch für die Aufteilung der Buchung in peBs Kontoauszüge. "
+                     "„Als Sonstiges lassen“ nimmt den Eintrag aus der Liste, das Produkt bleibt unter Sonstiges.\n"
+                     "Artikel ohne Namen (neu in 1.4): Hat Claude einen Betrag ohne Namen eingetragen – weil eine Zeile "
+                     "nicht zu lesen war oder weil Geld zur Summe fehlte –, entscheidest du einzeln. „Noch 1 × …“ "
+                     "zählt den Betrag zu einem Artikel des Bons mit genau diesem Stückpreis (meist eine übersehene "
+                     "Menge wie „2 x“). „Name und Kategorie …“ macht daraus einen eigenen Artikel; mit Namen wird es "
+                     "ein Produkt für den Preisvergleich. „Claude neu lesen lassen“ schickt den Kassenzettel mit den "
+                     "Bildern noch einmal an Claude.\n"
+                     "Zuzählen lässt sich rückgängig machen: in peBs Einkäufe den Bon aufklappen, den Artikel "
+                     "antippen, „Wieder trennen“.",
              "leer": "Alle Artikel haben eine Kategorie.", "eintraege": e["kategorie"], "verworfen": []},
             {"key": "doppelt", "titel": "Einkäufe: Kassenzettel doppelt?", "icon": "mdi:content-duplicate",
              "text": "Kassenzettel mit gleichem Laden, Tag und Betrag – vermutlich derselbe Einkauf mehrfach "
@@ -460,7 +474,15 @@ class Kern:
         werte = d.get("werte") or {}
         art, _, kennung = eid.partition(":")
         if art == "prod":
-            if aktion == "kategorie":
+            if aktion.startswith("dazu:"):  # ab 1.4.0: Zeile ohne Namen gehört zu einem Artikel des Bons
+                bon_id, _, key = kennung.partition(":")
+                erg = logik.position_dazu(self.sp, bon_id, key, aktion[len("dazu:"):])
+            elif aktion == "neu_lesen":  # ab 1.4.0: den Bon wegen einer Zeile ohne Namen neu lesen lassen
+                bon_id, _, key = kennung.partition(":")
+                b = next((x for x in self.bons if x["id"] == bon_id), None)
+                q = next((x for x in (b or {}).get("positionen") or [] if x["key"] == key), None)
+                return await self._nachlesen(bon_id, logik.unlesbar_lesen_grund(q))
+            elif aktion == "kategorie":
                 kat = str(werte.get("kategorie") or "")
                 if kat not in KATEGORIE_IDS:
                     return {"ok": False, "fehler": "Bitte eine Kategorie wählen."}

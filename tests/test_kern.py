@@ -215,7 +215,7 @@ def test_unlesbare_zeile_benennen():
         assert "Dokument anzeigen" in kat["text"]
         e = next(x for x in kat["eintraege"] if x["id"].startswith("prod:d7:"))
         assert e["paperless_id"] == 107 and e["dokument"] == "d7"
-        assert [f["key"] for f in e["felder"]] == ["kategorie", "name"]
+        assert [f["key"] for f in e["felder"]] == ["name", "kategorie"]
         erg = await kern.async_dienst("assistent_entscheiden", {"gruppe": "kategorie", "id": e["id"],
                                                                 "aktion": "kategorie",
                                                                 "werte": {"kategorie": "obst_gemuese",
@@ -226,6 +226,57 @@ def test_unlesbare_zeile_benennen():
         assert not [x for x in kat if x["id"].startswith("prod:d7:")]
         b7 = next(b for b in kern.daten()["bons"] if b["id"] == "d7")
         assert [q["name"] for q in b7["positionen"]] == ["Bananen", "Gurken"]
+
+    asyncio.run(ablauf())
+
+
+def test_zeile_ohne_namen_zuzaehlen_und_neu_lesen():
+    """Ab 1.4.0: Im Assistenten „Noch 1 × …“ (Zeile ohne Namen geht im Artikel auf), über den Dienst „position“ mit
+    dazu wieder trennen, „Claude neu lesen lassen“ mit eigenem Hinweis an Claude."""
+    async def ablauf():
+        welt = Welt()
+        roh = {"haendler": "Discounter Muster", "datum": "2026-12-15", "summe": 2.87,
+               "hinweis": "Eine Position fehlt im Text (evtl. zweite Packung Fruchtgummi).",
+               "positionen": [{"text": "BANANE", "name": "Bananen", "preis": 0.89, "kategorie": "obst_gemuese"},
+                              {"text": "FRUCHTGUMMI", "name": "Fruchtgummi Muster", "preis": 0.99,
+                               "kategorie": "suesses"},
+                              {"text": "(nicht lesbare Position, 7 %)", "name": "Nicht lesbarer Artikel",
+                               "preis": 0.99, "kategorie": ""}]}
+        welt.dokumente.append({"id": "d7", "einkauf": roh, "paperless_id": 107, "titel": "Kassenzettel",
+                               "stand": "2026-12-16T10:00:00+01:00", "person": ""})
+        kern = _kern(welt)
+        await kern.async_laden()
+        await kern.aktualisieren("test")
+
+        async def eintrag():
+            offen = await kern.async_dienst("assistent_offen", {})
+            kat = next(g for g in offen["gruppen"] if g["key"] == "kategorie")
+            return kat, next((x for x in kat["eintraege"] if x["id"].startswith("prod:d7:")), None)
+
+        kat, e = await eintrag()
+        assert "\n" in kat["text"] and "Noch 1 × …" in kat["text"]
+        assert [a["key"] for a in e["aktionen"]] == ["dazu:fruchtgummi#1", "kategorie", "neu_lesen", "so_lassen"]
+        erg = await kern.async_dienst("assistent_entscheiden", {"gruppe": "kategorie", "id": e["id"],
+                                                                "aktion": "dazu:fruchtgummi#1"})
+        assert erg["ok"] and "2 Stück für 1,98 €" in erg["text"], erg
+        assert (await eintrag())[1] is None
+        b7 = next(b for b in kern.daten()["bons"] if b["id"] == "d7")
+        assert [(q["name"], q["menge"], q["preis"]) for q in b7["positionen"]] == [("Bananen", 1, 0.89),
+                                                                                   ("Fruchtgummi Muster", 2, 1.98)]
+        # wieder trennen über den Dienst der Karte
+        key = e["id"].split(":", 2)[2]
+        erg = await kern.async_dienst("position", {"bon": "d7", "key": key, "dazu": ""})
+        assert erg["ok"], erg
+        _kat, e = await eintrag()
+        assert e is not None
+        # neu lesen lassen: Auftrag an den Assistenten mit Hinweis zur Zeile ohne Namen; der Eintrag wartet
+        erg = await kern.async_dienst("assistent_entscheiden", {"gruppe": "kategorie", "id": e["id"],
+                                                                "aktion": "neu_lesen"})
+        assert erg["ok"], erg
+        auftrag = welt.auftraege[-1]
+        assert auftrag["schluessel"] == "d7" and auftrag["paperless_id"] == 107
+        assert "0,99 €" in auftrag["hinweis"] and "„2 x“" in auftrag["hinweis"]
+        assert (await eintrag())[1] is None
 
     asyncio.run(ablauf())
 

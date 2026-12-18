@@ -38,6 +38,14 @@
   `position_aendern` mit `produkt` – nie eine Zuordnung für den Laden). Eintrag mit Fundstelle (`_fundstelle`) und Feld
   `name` → `position_benennen` (vorhandenes Produkt gleichen Namens oder neues mit `kategorie_hand`).
   `unlesbare_loesen` beim Laden entfernt Zuordnungen und unbenutzte Produkte solcher Zeilen aus der Zeit davor.
+- Ab 1.4.0 Zeile ohne Namen zuzählen: `hand[bon]["dazu"]` (Zeile → Artikel), angewandt nur in `bon_aufbereiten`
+  (`_dazu_aufloesen`: Zeile fällt weg, Artikel bekommt Betrag, Stückzahl und `dazu`) – der gespeicherte Bon bleibt, wie
+  Claude ihn gelesen hat, Schlüssel der anderen Zeilen ändern sich nicht. Passt nur ein ganzes Vielfaches des
+  Stückpreises (`dazu_stueck`, `DAZU_TOLERANZ`, `DAZU_MAX_STUECK`); Vorschläge je Zeile ohne Namen in `kandidaten`
+  (`_dazu_kandidaten`: in Claudes Notiz genannt › weniger Stück › nächste Zeile davor). „Zu entscheiden“ baut
+  `unlesbar_eintrag` (Aktionen `dazu:<Schlüssel>`, `kategorie`, `neu_lesen` mit `unlesbar_lesen_grund`, `so_lassen`;
+  Hinweis mit Zeilenumbrüchen – der Assistent zeigt sie ab 1.53.1). Dienst `position` mit `dazu` (leer = trennen),
+  Karte `_posDazuHtml`. Texte für den Nutzer sagen immer, was ein Knopf tut.
 - Home-Assistant-Teil: `kern.py` (Speicher `.storage/pebs_einkaeufe`, Zeitplan, Signale, Dienste, Fundstellen der Karten),
   `quellen.py` (Dienste der anderen Integrationen), `__init__.py` (Dienste, Websocket `pebs_einkaeufe/ort` und
   `/abonnieren`, Karte), `sensor.py`, `config_flow.py`, Karte in `frontend/`.

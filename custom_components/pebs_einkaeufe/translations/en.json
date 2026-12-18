@@ -94,6 +94,10 @@
         "alle": {
           "name": "All purchases",
           "description": "Store at the product (applies to all purchases)."
+        },
+        "dazu": {
+          "name": "Add to",
+          "description": "Key of the item the unnamed line belongs to (empty: split again)."
         }
       }
     },

@@ -73,7 +73,8 @@ Entscheidung zählen alle; „Wieder mitzählen“ hebt ein Behalten auf.
 
 Im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ (Dienste `assistent_offen`, `assistent_entscheiden`):
 
-- **Kategorie unklar**: Artikel, die Claude keiner Kategorie zuordnen konnte – die Wahl gilt für alle Käufe des Produkts.
+- **Kategorie unklar**: Artikel, die Claude keiner Kategorie zuordnen konnte – „Kategorie wählen …“ (gilt für alle
+  Käufe des Produkts) oder „Als Sonstiges lassen“. Die Auswahl beginnt ab 1.4.0 mit „– bitte wählen –“.
 - **Summe stimmt nicht**: „Claude mit Bildern neu lesen lassen“, „So lassen“ oder „Bon nicht mitzählen“.
 - **Kassenzettel doppelt?** (ab 1.2.0): „Doppelt – den ersten behalten“, „Diesen behalten“ an einer Zeile der Details
   oder „Verschiedene Einkäufe“.
@@ -85,6 +86,19 @@ Produkt und keine Zuordnung für den Laden mehr – jede steht einzeln unter „
 (zwischen welchen Zeilen) und dem Feld „Was ist es?“: Mit einem Namen wird daraus ein Produkt (gibt es den Namen schon,
 zählt die Zeile dort), ohne Namen gilt die Kategorie nur für diese Zeile. Vor 1.3.0 gelernte Zuordnungen solcher
 Zeilen fallen beim Start weg.
+
+Ab 1.4.0 heißen sie **Artikel ohne Namen**: Claude trägt so einen Betrag auch ein, wenn beim Lesen Geld zur Summe fehlte
+– oft eine übersehene Menge wie „2 x“; dann gibt es die Zeile auf dem Bon gar nicht. Der Eintrag sagt das in Worten
+(mit Steuersatz, wenn Claude ihn notiert hat, und Claudes Notiz zum Bon) und erklärt jeden Knopf:
+
+- **„Noch 1 × …“** – für jeden Artikel des Bons, zu dem der Betrag passt (ein ganzes Vielfaches seines Stückpreises,
+  höchstens zwei Knöpfe; zuerst, was Claudes Notiz nennt): Die Zeile geht im Artikel auf, Betrag und Stückzahl zählen
+  dort. Gespeichert in `hand[bon]["dazu"]`, der gelesene Bon bleibt unverändert; in der Karte steht am Artikel
+  „inkl. … × von dir zugezählt“ mit „Wieder trennen“ (Dienst `position` mit `dazu`, leer = trennen).
+- **„Name und Kategorie …“** – Felder für einen eigenen Artikel (wie bisher).
+- **„Claude neu lesen lassen“** – mit den Seitenbildern, mit eigenem Hinweis an Claude (Mengen beachten, keine Zeile
+  erfinden); bis die Antwort da ist, wartet der Eintrag.
+- **„Als Sonstiges lassen“** – bleibt ohne Namen unter Sonstiges.
 
 ## Karte
 

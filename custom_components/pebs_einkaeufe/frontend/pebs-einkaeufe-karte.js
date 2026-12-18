@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.3.0";
+  const VERSION = "1.4.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -3083,7 +3083,8 @@
       const teile = [this._hilfe("bons", "So funktioniert's", [
         "Jeder Kassenzettel mit seinen Artikeln. <b>Antippen</b> klappt ihn auf; ein Tipp auf einen Artikel ändert <b>Kategorie</b> und <b>für wen</b> er war – auf Wunsch für alle Käufe dieses Produkts.",
         "<b>Summe prüfen</b>: Ergeben die gelesenen Artikel nicht die Summe auf dem Bon, war wohl eine Zeile unleserlich. „Claude neu lesen lassen“ schickt den Bon mit den Seitenbildern noch einmal an Claude; „Summe so lassen“ nimmt ihn aus der Liste – der Rest bleibt dann in der Kategorie der Buchung.",
-        "<b>Nicht lesbare Zeile</b> (neu in 1.3): Konnte Claude einen Artikel nicht lesen, steht er als Platzhalter mit seinem Preis im Bon – ohne Produkt, also nicht im Preisvergleich. Im peBs Assistenten unter „Zu entscheiden“ siehst du den Kassenzettel und gibst ihm Kategorie und Namen.",
+        "<b>Artikel ohne Namen</b> (neu in 1.3, erweitert in 1.4): Konnte Claude eine Zeile nicht lesen – oder fehlte beim Lesen Geld zur Summe –, steht der Betrag ohne Namen im Bon, ohne Produkt und nicht im Preisvergleich. Im peBs Assistenten unter „Zu entscheiden“ (oder hier: Artikel antippen) entscheidest du: <b>„Noch 1 × …“</b> zählt den Betrag zu einem Artikel des Bons mit genau diesem Stückpreis – meist hat Claude eine Menge wie „2 x“ übersehen; <b>Name und Kategorie</b> machen daraus einen eigenen Artikel; <b>Claude neu lesen lassen</b> schickt den Kassenzettel mit den Bildern noch einmal an Claude.",
+        "<b>Wieder trennen</b> (neu in 1.4): Ein zugezählter Betrag steht beim Artikel als „inkl. … × von dir zugezählt“. Artikel antippen, „Wieder trennen“ – dann steht die Zeile ohne Namen wieder einzeln da.",
         "<b>Buchung</b>: peBs Kontoauszüge findet die Kartenzahlung zum Bon (gleicher Betrag, bis 7 Tage später) und teilt sie nach den Kategorien der Artikel auf. „Im Konto“ zeigt, wie. Bar Bezahltes hat keine Buchung – es zählt hier trotzdem mit.",
         "<b>Nicht mitzählen</b> nimmt einen Bon aus allen Auswertungen und aus der Aufteilung der Buchung (z. B. ein Bon, der doppelt gescannt wurde).",
         "<b>Doppelt?</b> (neu in 1.2): Haben zwei Kassenzettel denselben Laden, Tag und Betrag (bei Uhrzeit höchstens 15 Minuten auseinander), ist es wohl derselbe Einkauf – etwa Papierbon und eBon aus der App oder zweimal gescannt. Sie stehen unter „Doppelt?“ und im peBs Assistenten unter „Zu entscheiden“. Im aufgeklappten Bon wählst du: <b>diesen behalten</b> (die anderen zählen nicht mehr mit – auch nicht in der Aufteilung der Buchung und in der Kostenaufstellung) oder <b>verschiedene Einkäufe</b> (dann fragt keiner mehr). Bis dahin zählen alle.",
@@ -3255,7 +3256,10 @@
         ? (q.netto === 0 ? "auf die Artikel verteilt" : "")
         : Math.abs((q.netto ?? q.preis) - q.preis) >= 0.005 ? `mit Rabatt ${eur(q.netto)}`
           : q.einheit === "stk" && q.menge > 1 && ok(q.einzelpreis) ? `${zahlF(q.menge)} × ${eur(q.einzelpreis)}` : "";
-      const angaben = [q.text && q.text !== q.name ? `„${q.text}“` : "", mengeText(q), q.grundpreis ? wertText(q.grundpreis, q.grund_einheit) : ""].filter(Boolean);
+      // ab 1.4.0: zugezählte Zeilen ohne Namen
+      const dazu = Array.isArray(q.dazu) ? q.dazu : [];
+      const dazuText = dazu.length ? `inkl. ${zahlF(dazu.reduce((s, x) => s + (Number(x.stueck) || 0), 0))} × von dir zugezählt` : "";
+      const angaben = [q.text && q.text !== q.name ? `„${q.text}“` : "", mengeText(q), q.grundpreis ? wertText(q.grundpreis, q.grund_einheit) : "", dazuText].filter(Boolean);
       const chips = [];
       if (ware || q.typ === "pfand") chips.push(`<span class="marke" style="background:${this._katFarbe(q.kategorie)}22"><ha-icon icon="${esc(kat.icon)}"></ha-icon>${esc(kat.name)}${q.kategorie_von === "hand" || q.kategorie_von === "produkt_hand" ? " ✓" : ""}</span>`);
       if (ware && q.fuer) chips.push(`<span class="marke"><ha-icon icon="mdi:account-outline"></ha-icon>${esc(q.fuer)}</span>`);
@@ -3274,7 +3278,7 @@
       const von = VON_TEXT[q.kategorie_von] ? ` (${VON_TEXT[q.kategorie_von]})` : "";
       const kats = this._kats().filter((k) => k.id !== "pfand");
       const haushalt = this._haushalt();
-      let html = `<div class="form"><h4><ha-icon icon="mdi:pencil-outline"></ha-icon>${esc(q.name)}</h4>
+      let html = `<div class="form"><h4><ha-icon icon="mdi:pencil-outline"></ha-icon>${esc(q.name)}</h4>${this._posDazuHtml(q)}
         <div class="klein">Kategorie: <b>${esc(this._kat(q.kategorie).name)}</b>${esc(von)}${q.konto ? ` · im Konto: ${esc(q.konto)}` : ""}</div>
         <div class="kchips">${kats.map((k) => `<button class="${q.kategorie === k.id ? "an" : ""}" data-aktion="posKat|${k.id}"><ha-icon icon="${esc(k.icon)}"></ha-icon>${esc(k.name)}</button>`).join("")}${q.kategorie_von === "hand" ? `<button data-aktion="posKat|"><ha-icon icon="mdi:restore"></ha-icon>wieder automatisch</button>` : ""}</div>
         ${q.produkt ? `<label class="haken"><input type="checkbox" data-f="alle" ${alle ? "checked" : ""}> Für alle Käufe von „${esc(p?.name || q.name)}“ (auch künftige)</label>` : ""}`;
@@ -3294,6 +3298,22 @@
           <button class="k" data-aktion="posProdukt|neu" title="Die Bonzeile ist ein eigenes Produkt (z. B. falsch mit einem anderen zusammengelegt)"><ha-icon icon="mdi:link-variant-off"></ha-icon>Eigenes Produkt</button>
           <button class="k haupt" data-aktion="formZu"><ha-icon icon="mdi:check"></ha-icon>Fertig</button></div></div>`;
       return html;
+    }
+
+    // ab 1.4.0: Zeile ohne Namen einem Artikel des Bons zuzählen bzw. eine zugezählte wieder trennen
+    _posDazuHtml(q) {
+      const teile = [];
+      const kandidaten = q.unlesbar && !q.produkt && Array.isArray(q.kandidaten) ? q.kandidaten : [];
+      if (q.unlesbar && !q.produkt) {
+        teile.push(`<div class="hinweis offen"><ha-icon icon="mdi:help-circle-outline"></ha-icon><div>Claude hat ${eur(q.preis)} ohne Namen eingetragen – eine Zeile war nicht zu lesen, oder beim Lesen fehlte Geld zur Summe (oft eine übersehene Menge wie „2 x“).${kandidaten.length ? " Gehört der Betrag zu einem dieser Artikel? Er zählt dann dort mit." : " Gib ihm unten eine Kategorie – oder lass Claude den Bon neu lesen."}
+          ${kandidaten.length ? `<div class="knoepfe">${kandidaten.map((k, i) => `<button class="k ${i === 0 ? "haupt" : ""}" data-aktion="posDazu|${esc(k.key)}"><ha-icon icon="mdi:plus-circle-outline"></ha-icon>Noch ${esc(zahlF(k.stueck))} × ${esc(k.name)}</button>`).join("")}</div>
+          <div class="klein">Danach: ${kandidaten.map((k) => `${esc(k.name)} ${esc(zahlF(k.menge))} Stück für ${eur(k.preis)}`).join(" bzw. ")}.</div>` : ""}</div></div>`);
+      }
+      for (const x of Array.isArray(q.dazu) ? q.dazu : []) {
+        teile.push(`<div class="hinweis"><ha-icon icon="mdi:plus-circle-outline"></ha-icon><div>${eur(x.preis)} aus einer Zeile ohne Namen zählst du hierzu (${esc(zahlF(x.stueck))} Stück).
+          <div class="knoepfe"><button class="k" data-aktion="posDazuWeg|${esc(x.key)}"><ha-icon icon="mdi:call-split"></ha-icon>Wieder trennen</button></div></div></div>`);
+      }
+      return teile.join("");
     }
 
     // ------------------------------------------------------------------ Produkte
@@ -3787,6 +3807,19 @@
       let ziel = wert === "neu" ? "neu" : this._produktAusText(p.f.werte.produkt);
       if (!ziel) return this._sp.speichern(knopf, async () => "Bitte ein Produkt aus der Liste wählen.");
       return this._speichern(knopf, "position", { bon: p.b.id, key: p.q.key, produkt: ziel }, () => { p.f.werte.produkt = ""; });
+    }
+
+    // ab 1.4.0: die offene Zeile ohne Namen einem Artikel zuzählen – sie geht in ihm auf, das Formular schließt
+    _a_posDazu(ziel, _x, knopf) {
+      const p = this._posAktuell();
+      if (!p) return;
+      return this._speichern(knopf, "position", { bon: p.b.id, key: p.q.key, dazu: ziel }, () => { this._form = null; });
+    }
+
+    _a_posDazuWeg(von, _x, knopf) {
+      const p = this._posAktuell();
+      if (!p) return;
+      return this._speichern(knopf, "position", { bon: p.b.id, key: von, dazu: "" });
     }
 
     _a_bonFuer(bid, name, knopf) {
