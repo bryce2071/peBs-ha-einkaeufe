@@ -197,6 +197,39 @@ def test_kontoauszuege_alt_oder_noch_nicht_ausgewertet():
     asyncio.run(ablauf())
 
 
+def test_unlesbare_zeile_benennen():
+    """Ab 1.3.0: Im Assistenten Kategorie und Namen einer nicht lesbaren Zeile eintragen – mit Kassenzettel im Eintrag."""
+    async def ablauf():
+        welt = Welt()
+        roh = {"haendler": "Discounter Muster", "datum": "2026-12-15", "summe": 3.08,
+               "positionen": [{"text": "BANANE", "name": "Bananen", "preis": 0.89, "kategorie": "obst_gemuese"},
+                              {"text": "(UNLESERLICHE ZEILE)", "name": "Unbekannter Artikel",
+                               "preis": 2.19, "kategorie": ""}]}
+        welt.dokumente.append({"id": "d7", "einkauf": roh, "paperless_id": 107, "titel": "Kassenzettel",
+                               "stand": "2026-12-16T10:00:00+01:00", "person": ""})
+        kern = _kern(welt)
+        await kern.async_laden()
+        await kern.aktualisieren("test")
+        offen = await kern.async_dienst("assistent_offen", {})
+        kat = next(g for g in offen["gruppen"] if g["key"] == "kategorie")
+        assert "Dokument anzeigen" in kat["text"]
+        e = next(x for x in kat["eintraege"] if x["id"].startswith("prod:d7:"))
+        assert e["paperless_id"] == 107 and e["dokument"] == "d7"
+        assert [f["key"] for f in e["felder"]] == ["kategorie", "name"]
+        erg = await kern.async_dienst("assistent_entscheiden", {"gruppe": "kategorie", "id": e["id"],
+                                                                "aktion": "kategorie",
+                                                                "werte": {"kategorie": "obst_gemuese",
+                                                                          "name": "Gurken"}})
+        assert erg["ok"] and "Gurken" in erg["text"], erg
+        offen = await kern.async_dienst("assistent_offen", {})
+        kat = next(g for g in offen["gruppen"] if g["key"] == "kategorie")["eintraege"]
+        assert not [x for x in kat if x["id"].startswith("prod:d7:")]
+        b7 = next(b for b in kern.daten()["bons"] if b["id"] == "d7")
+        assert [q["name"] for q in b7["positionen"]] == ["Bananen", "Gurken"]
+
+    asyncio.run(ablauf())
+
+
 def test_doppelte_kassenzettel_entscheiden():
     """Ab 1.2.0: derselbe Einkauf zweimal (Papierbon und eBon) – im Assistenten und über den Dienst entscheiden."""
     async def ablauf():

@@ -78,6 +78,14 @@ Im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ (Dienste `assist
 - **Kassenzettel doppelt?** (ab 1.2.0): „Doppelt – den ersten behalten“, „Diesen behalten“ an einer Zeile der Details
   oder „Verschiedene Einkäufe“.
 
+Ab 1.3.0 bringt jeder Eintrag seinen Kassenzettel mit (`dokument` = Dokument im Assistenten, `paperless_id`) – der
+Assistent zeigt ihn mit „Dokument anzeigen“ (bei „Doppelt?“ jeden Kassenzettel in seiner Zeile der Details; ab
+Assistent 1.52.0). **Nicht lesbare Zeilen** (Platzhalter wie „(nicht lesbare Zeile)“) bekommen kein gemeinsames
+Produkt und keine Zuordnung für den Laden mehr – jede steht einzeln unter „Kategorie unklar“, mit der Stelle auf dem Bon
+(zwischen welchen Zeilen) und dem Feld „Was ist es?“: Mit einem Namen wird daraus ein Produkt (gibt es den Namen schon,
+zählt die Zeile dort), ohne Namen gilt die Kategorie nur für diese Zeile. Vor 1.3.0 gelernte Zuordnungen solcher
+Zeilen fallen beim Start weg.
+
 ## Karte
 
 `custom:pebs-einkaeufe-karte` – wird automatisch auf allen Dashboards geladen.

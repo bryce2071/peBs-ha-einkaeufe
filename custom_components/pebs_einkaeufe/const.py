@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "pebs_einkaeufe"
 NAME: Final = "peBs Einkäufe"
-VERSION: Final = "1.2.0"
+VERSION: Final = "1.3.0"
 
 SPEICHER_SCHLUESSEL: Final = DOMAIN
 SPEICHER_VERSION: Final = 1

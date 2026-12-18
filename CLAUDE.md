@@ -31,6 +31,13 @@
   Gruppe merken; „Wieder mitzählen“ über `bon_aendern` nimmt `doppelt_von` weg). „Zu entscheiden“: Gruppe `doppelt`,
   Kennung `doppelt:<Kennungen sortiert, mit Komma>`, Zeilen `…#<Bon>` (Knopf „Diesen behalten“). `daten` liefert
   `doppelt` (Gruppen, Vorschlag zuerst) und `offen_doppelt`; Dienst `doppelt` (ids, aktion, behalten).
+- Ab 1.3.0 Kassenzettel in „Zu entscheiden“: jeder Eintrag (und jede Zeile der Details bei „Doppelt?“) trägt
+  `_dok_felder` – `dokument` (Kennung im Assistenten, ab Assistent 1.52.0 bevorzugt) und `paperless_id`. Nicht lesbare
+  Zeilen (`unlesbar`: „nicht lesbar“, „unlesbar“, „unleserlich“ … in Text oder Name) bekommen in `produkte_lernen` kein
+  Produkt und keine Zuordnung; ihr Produkt kommt nur von Hand (`_pos_produkt`, `hand[...].produkt`, auch über
+  `position_aendern` mit `produkt` – nie eine Zuordnung für den Laden). Eintrag mit Fundstelle (`_fundstelle`) und Feld
+  `name` → `position_benennen` (vorhandenes Produkt gleichen Namens oder neues mit `kategorie_hand`).
+  `unlesbare_loesen` beim Laden entfernt Zuordnungen und unbenutzte Produkte solcher Zeilen aus der Zeit davor.
 - Home-Assistant-Teil: `kern.py` (Speicher `.storage/pebs_einkaeufe`, Zeitplan, Signale, Dienste, Fundstellen der Karten),
   `quellen.py` (Dienste der anderen Integrationen), `__init__.py` (Dienste, Websocket `pebs_einkaeufe/ort` und
   `/abonnieren`, Karte), `sensor.py`, `config_flow.py`, Karte in `frontend/`.

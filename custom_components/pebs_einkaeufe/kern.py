@@ -84,6 +84,8 @@ class Kern:
     async def async_laden(self) -> None:
         self.sp = logik.speicher_sauber(await self.store.async_load())
         self.konto_namen = list(self.sp["einstellungen"].get("konto_namen") or [])
+        if logik.unlesbare_loesen(self.sp):  # ab 1.3.0: nicht lesbare Zeilen ohne gemeinsames Produkt
+            self._speichern()
         await self._rechnen()
 
     async def async_start(self) -> None:
@@ -432,18 +434,23 @@ class Kern:
         e = logik.entscheidungen(self.sp, self.bons, lesen_moeglich=lesen_moeglich)
         return {"ok": True, "name": NAME, "gruppen": [
             {"key": "kategorie", "titel": "Einkäufe: Kategorie unklar", "icon": "mdi:cart-outline",
-             "text": "Artikel von Kassenzetteln, die Claude keiner Kategorie zuordnen konnte. Deine Wahl gilt für alle "
-                     "Käufe dieses Produkts – auch für die Aufteilung der Buchung in peBs Kontoauszüge.",
+             "text": "Artikel von Kassenzetteln, die Claude keiner Kategorie zuordnen konnte. „Dokument anzeigen“ "
+                     "zeigt den Kassenzettel dazu (mit „Übernehmen“ steht er gleich über der Auswahl). Deine Wahl gilt "
+                     "für alle Käufe dieses Produkts – auch für die Aufteilung der Buchung in peBs Kontoauszüge. "
+                     "Zeilen, die Claude nicht lesen konnte, entscheidest du einzeln: Der Hinweis sagt, zwischen "
+                     "welchen Zeilen sie auf dem Bon steht; Kategorie wählen und, wenn du es dort lesen kannst, unter "
+                     "„Was ist es?“ den Namen eintippen – dann wird daraus ein Produkt.",
              "leer": "Alle Artikel haben eine Kategorie.", "eintraege": e["kategorie"], "verworfen": []},
             {"key": "doppelt", "titel": "Einkäufe: Kassenzettel doppelt?", "icon": "mdi:content-duplicate",
              "text": "Kassenzettel mit gleichem Laden, Tag und Betrag – vermutlich derselbe Einkauf mehrfach "
                      "(Papierbon und eBon oder zweimal gescannt). Bis du entscheidest, zählen alle. Der Kassenzettel, "
-                     "der nicht mitzählt, fällt auch aus der Aufteilung der Buchung und aus der Kostenaufstellung.",
+                     "der nicht mitzählt, fällt auch aus der Aufteilung der Buchung und aus der Kostenaufstellung. In "
+                     "den Details lässt sich jeder Kassenzettel einzeln anzeigen.",
              "leer": "Kein Kassenzettel doppelt.", "eintraege": e["doppelt"], "verworfen": []},
             {"key": "summe", "titel": "Einkäufe: Summe stimmt nicht", "icon": "mdi:receipt-text-remove-outline",
              "text": "Kassenzettel, bei denen die gelesenen Positionen nicht die Summe auf dem Bon ergeben. "
-                     "Claude kann sie mit den Seitenbildern neu lesen; „So lassen“ nimmt sie aus der Liste (der Rest "
-                     "bleibt in der Kategorie der Buchung).",
+                     "„Dokument anzeigen“ zeigt den Kassenzettel. Claude kann sie mit den Seitenbildern neu lesen; "
+                     "„So lassen“ nimmt sie aus der Liste (der Rest bleibt in der Kategorie der Buchung).",
              "leer": "Bei allen Bons stimmt die Summe.", "eintraege": e["summe"], "verworfen": []},
         ]}
 
@@ -457,11 +464,14 @@ class Kern:
                 kat = str(werte.get("kategorie") or "")
                 if kat not in KATEGORIE_IDS:
                     return {"ok": False, "fehler": "Bitte eine Kategorie wählen."}
+                name = logik.txt(werte.get("name"), 80)
                 if kennung.startswith("p") and kennung in self.sp["produkte"]:
                     erg = logik.produkt_aendern(self.sp, kennung, {"kategorie": kat})
                 else:
                     bon_id, _, key = kennung.partition(":")
-                    erg = logik.position_aendern(self.sp, bon_id, key, kategorie=kat)
+                    # ab 1.3.0: nicht lesbare Zeile – mit Namen wird daraus ein Produkt (nur diese Zeile)
+                    erg = logik.position_benennen(self.sp, bon_id, key, name, kat) if name else \
+                        logik.position_aendern(self.sp, bon_id, key, kategorie=kat)
             elif aktion == "so_lassen":
                 self.sp["entschieden"][kennung] = {"so": True, "zeit": dt_util.now().isoformat(timespec="seconds")}
                 erg = {"ok": True, "text": "Bleibt unter „Sonstiges“."}

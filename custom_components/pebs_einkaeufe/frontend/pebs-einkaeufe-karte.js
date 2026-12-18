@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.2.0";
+  const VERSION = "1.3.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -3083,6 +3083,7 @@
       const teile = [this._hilfe("bons", "So funktioniert's", [
         "Jeder Kassenzettel mit seinen Artikeln. <b>Antippen</b> klappt ihn auf; ein Tipp auf einen Artikel ändert <b>Kategorie</b> und <b>für wen</b> er war – auf Wunsch für alle Käufe dieses Produkts.",
         "<b>Summe prüfen</b>: Ergeben die gelesenen Artikel nicht die Summe auf dem Bon, war wohl eine Zeile unleserlich. „Claude neu lesen lassen“ schickt den Bon mit den Seitenbildern noch einmal an Claude; „Summe so lassen“ nimmt ihn aus der Liste – der Rest bleibt dann in der Kategorie der Buchung.",
+        "<b>Nicht lesbare Zeile</b> (neu in 1.3): Konnte Claude einen Artikel nicht lesen, steht er als Platzhalter mit seinem Preis im Bon – ohne Produkt, also nicht im Preisvergleich. Im peBs Assistenten unter „Zu entscheiden“ siehst du den Kassenzettel und gibst ihm Kategorie und Namen.",
         "<b>Buchung</b>: peBs Kontoauszüge findet die Kartenzahlung zum Bon (gleicher Betrag, bis 7 Tage später) und teilt sie nach den Kategorien der Artikel auf. „Im Konto“ zeigt, wie. Bar Bezahltes hat keine Buchung – es zählt hier trotzdem mit.",
         "<b>Nicht mitzählen</b> nimmt einen Bon aus allen Auswertungen und aus der Aufteilung der Buchung (z. B. ein Bon, der doppelt gescannt wurde).",
         "<b>Doppelt?</b> (neu in 1.2): Haben zwei Kassenzettel denselben Laden, Tag und Betrag (bei Uhrzeit höchstens 15 Minuten auseinander), ist es wohl derselbe Einkauf – etwa Papierbon und eBon aus der App oder zweimal gescannt. Sie stehen unter „Doppelt?“ und im peBs Assistenten unter „Zu entscheiden“. Im aufgeklappten Bon wählst du: <b>diesen behalten</b> (die anderen zählen nicht mehr mit – auch nicht in der Aufteilung der Buchung und in der Kostenaufstellung) oder <b>verschiedene Einkäufe</b> (dann fragt keiner mehr). Bis dahin zählen alle.",
@@ -3561,6 +3562,7 @@
         "<b>Preisverlauf und Preisvergleich</b>: je Produkt über die Zeit und je Sorte zwischen den Läden – immer je kg, Liter oder Stück.",
         "<b>Doppelt?</b> (neu in 1.2): Zwei Kassenzettel mit gleichem Laden, Tag und Betrag sind wohl derselbe Einkauf – etwa Papierbon und eBon aus der App oder zweimal gescannt. Sie stehen bei den Bons unter „Doppelt?“; im aufgeklappten Bon behältst du einen (die anderen zählen nicht mehr mit) oder merkst sie als verschiedene Einkäufe. Bis dahin zählen alle.",
         "Unklares (Artikel ohne Kategorie, Bons, deren Summe nicht stimmt, doppelte Kassenzettel) steht zusätzlich im peBs Assistenten unter „Zu entscheiden“.",
+        "<b>Kassenzettel beim Entscheiden</b> (neu in 1.3): Unter „Zu entscheiden“ zeigt „Dokument anzeigen“ den Kassenzettel zum Eintrag (mit „Übernehmen“ steht er gleich über der Auswahl, bei „Doppelt?“ jeder in seiner Zeile). <b>Zeilen, die Claude nicht lesen konnte</b>, stehen dort einzeln – mit der Stelle auf dem Bon (zwischen welchen Zeilen). Kategorie wählen und, wenn du es lesen kannst, unter „Was ist es?“ den Namen eintippen: Daraus wird ein Produkt (gibt es den Namen schon, zählt die Zeile dort). Solche Zeilen teilen sich kein Produkt mehr – vorher landeten alle in einem gemeinsamen Produkt.",
       ]);
     }
 

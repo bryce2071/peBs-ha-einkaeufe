@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 
-from conftest import BON_A, HAUSHALT, bons
+from conftest import BON_A, HAUSHALT, bons, pos
 
 from custom_components.pebs_einkaeufe import logik
 
@@ -143,6 +143,88 @@ def test_zu_entscheiden_kategorie_und_summe():
     assert logik.bon_aendern(sp, "d9", {"summe_ok": True})["ok"]
     alle = logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT)
     assert logik.entscheidungen(sp, alle)["summe"] == []
+
+
+def test_zu_entscheiden_bringt_den_kassenzettel_mit():
+    """Ab 1.3.0: Jeder Eintrag nennt seinen Kassenzettel – Dokument im Assistenten und Paperless-Kennung."""
+    sp = _sp()
+    roh = copy.deepcopy(BON_A)
+    roh["positionen"].pop(0)
+    logik.bon_uebernehmen(sp, "p9", roh, {"quelle": "lesen", "paperless_id": 9})  # nachgeholt: ohne Dokument
+    alle = logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT)
+    e = logik.entscheidungen(sp, alle)
+    xy = e["kategorie"][0]
+    assert xy["paperless_id"] == 102 and xy["dokument"] == "d2" and "Dokument anzeigen" in xy["hinweis"]
+    assert [f["key"] for f in xy["felder"]] == ["kategorie"]
+    summe = e["summe"][0]
+    assert summe["paperless_id"] == 9 and "dokument" not in summe
+
+
+def test_unlesbare_zeilen_einzeln_mit_kassenzettel():
+    """Ab 1.3.0: Zeilen, die Claude nicht lesen konnte, teilen sich kein Produkt – jede steht einzeln unter „Zu
+    entscheiden“, mit Kassenzettel, Fundstelle auf dem Bon und einem Feld für den Namen."""
+    sp = _sp()
+    text = "(UNLESERLICHE ZEILE)"
+    for bid, preis, pid in (("d5", 2.19, 105), ("d6", 0.79, 106)):
+        roh = {"haendler": "Discounter Muster", "datum": f"2026-12-1{bid[-1]}", "summe": round(1.78 + preis + 0.99, 2),
+               "positionen": [pos("MILBONA H-VOLLMILCH", 1.78, "milch", name="Milbona H-Vollmilch 3,5 % 1 l"),
+                              pos(text, preis, "", name="Unbekannter Artikel (nicht lesbar)"),
+                              pos("BANANE", 0.99, "obst_gemuese", name="Bananen")]}
+        assert logik.bon_uebernehmen(sp, bid, roh, {"quelle": "assistent", "dok": bid, "paperless_id": pid})[0] == "neu"
+    hk = logik.haendler_schluessel("Discounter Muster")
+    assert logik.zuordnung_schluessel(hk, text) not in sp["zuordnungen"]
+    assert not any(logik.unlesbar({"name": p["name"]}) for p in sp["produkte"].values())
+    alle = logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT)
+    e = logik.entscheidungen(sp, alle)
+    unl = [x for x in e["kategorie"] if x["titel"] == "Unbekannter Artikel (nicht lesbar)"]
+    assert [x["id"].split(":")[1] for x in unl] == ["d6", "d5"]  # einzeln, neueste zuerst
+    d5 = unl[1]
+    assert d5["paperless_id"] == 105 and d5["dokument"] == "d5"
+    assert "zwischen „MILBONA H-VOLLMILCH“ und „BANANE“" in d5["hinweis"] and "2,19 €" in d5["hinweis"]
+    assert [f["key"] for f in d5["felder"]] == ["kategorie", "name"]
+    key5 = d5["id"].split(":", 2)[2]
+    # benennen: neues Produkt mit deiner Kategorie, nur diese Zeile
+    erg = logik.position_benennen(sp, "d5", key5, "Gurken", "obst_gemuese")
+    assert erg["ok"] and "Neues Produkt" in erg["text"], erg
+    q5 = next(q for q in _bon(sp, "d5")["positionen"] if q["key"] == key5)
+    assert q5["name"] == "Gurken" and q5["kategorie"] == "obst_gemuese" and q5["kategorie_von"] == "produkt_hand"
+    assert logik.zuordnung_schluessel(hk, text) not in sp["zuordnungen"]
+    # dieselbe Bonzeile auf dem anderen Bon bleibt offen – und wird mit demselben Namen dasselbe Produkt
+    alle = logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT)
+    assert [x["id"].split(":")[1] for x in logik.entscheidungen(sp, alle)["kategorie"]
+            if x["titel"] == "Unbekannter Artikel (nicht lesbar)"] == ["d6"]
+    key6 = next(q["key"] for q in _bon(sp, "d6")["positionen"] if q.get("unlesbar"))
+    assert logik.position_benennen(sp, "d6", key6, "gurken", "haushalt")["ok"]
+    q6 = next(q for q in _bon(sp, "d6")["positionen"] if q["key"] == key6)
+    assert q6["produkt"] == q5["produkt"] and q6["kategorie"] == "haushalt" and q6["kategorie_von"] == "hand"
+    gurken = next(p for p in logik.produkte_auswerten(sp, logik.alle_aufbereiten(sp, konto_namen=KONTO,
+                                                                                    haushalt=HAUSHALT), HEUTE)
+                  if p["id"] == q5["produkt"])
+    assert gurken["anzahl"] == 2 and gurken["kategorie"] == "obst_gemuese"
+    assert not logik.position_benennen(sp, "d6", key6, "  ", "haushalt")["ok"]
+    # ein Produkt aus der Liste wählen: nur diese Zeile, keine Zuordnung für den Laden
+    milch = next(q["produkt"] for q in _bon(sp, "d5")["positionen"] if q["text"] == "MILBONA H-VOLLMILCH")
+    assert logik.position_aendern(sp, "d6", key6, produkt=milch)["ok"]
+    assert sp["hand"]["d6"]["positionen"][key6]["produkt"] == milch
+    assert logik.zuordnung_schluessel(hk, text) not in sp["zuordnungen"]
+
+
+def test_unlesbare_von_frueher_loesen():
+    """Ab 1.3.0: Vor 1.3.0 gelernte Zuordnung und gemeinsames Produkt nicht lesbarer Zeilen fallen weg."""
+    sp = _sp()
+    text = "(UNLESERLICHE ZEILE)"
+    roh = {"haendler": "Discounter Muster", "datum": "2026-12-15", "summe": 2.19,
+           "positionen": [pos(text, 2.19, "", name="Unbekannter Artikel (nicht lesbar)")]}
+    logik.bon_uebernehmen(sp, "d5", roh, {"quelle": "assistent", "dok": "d5"})
+    hk = logik.haendler_schluessel("Discounter Muster")
+    sp["produkte"]["palt0000001"] = {"name": "Unbekannter Artikel (nicht lesbar)", "kategorie": "sonstiges", "laden": hk}
+    sp["zuordnungen"][logik.zuordnung_schluessel(hk, text)] = "palt0000001"
+    assert logik.unlesbare_loesen(sp) == 2
+    assert "palt0000001" not in sp["produkte"] and logik.zuordnung_schluessel(hk, text) not in sp["zuordnungen"]
+    assert logik.unlesbare_loesen(sp) == 0
+    # was du am Produkt geändert hast, bleibt
+    sp["produkte"]["palt0000002"] = {"name": "Unbekannter Artikel (nicht lesbar)", "kategorie": "haushalt", "kategorie_hand": True}
+    assert logik.unlesbare_loesen(sp) == 0 and "palt0000002" in sp["produkte"]
 
 
 def test_aendern_position_produkt_und_konto():

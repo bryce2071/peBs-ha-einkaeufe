@@ -319,6 +319,26 @@ def zuordnung_schluessel(haendler_key: str, text: Any) -> str:
     return f"{haendler_key}|{schluessel(text, 60)}"
 
 
+# Bonzeilen, die Claude nicht lesen konnte – nur der Preis stimmt (z. B. „(nicht lesbare Zeile)“)
+_UNLESBAR = re.compile(r"nicht (?:lesbar|erkennbar|entzifferbar)|unlesbar|unleserlich")
+
+
+def unlesbar(p: dict[str, Any]) -> bool:
+    """Ab 1.3.0: Platzhalter für eine nicht lesbare Bonzeile? Solche Zeilen bekommen kein gemeinsames Produkt und keine
+    gelernte Zuordnung – jede ist ein anderer Artikel. Was es war, sagst du im Assistenten (Name und Kategorie)."""
+    return bool(_UNLESBAR.search(norm(p.get("text"))) or _UNLESBAR.search(norm(p.get("name"))))
+
+
+def _pos_produkt(sp: dict[str, Any], hk: str, p: dict[str, Any], h: dict[str, Any]) -> str | None:
+    """Produkt einer Position: von Hand gewählt › gelernte Zuordnung (Laden + Bonzeile) – nicht lesbare Zeilen nur von
+    Hand."""
+    if h.get("produkt"):
+        return produkt_ziel(sp, h["produkt"])
+    if unlesbar(p):
+        return None
+    return produkt_ziel(sp, sp["zuordnungen"].get(zuordnung_schluessel(hk, p["text"])))
+
+
 def _produkt_anlegen(sp: dict[str, Any], p: dict[str, Any], datum: str, haendler_key: str) -> str:
     basis = schluessel(p.get("name") or p.get("text"), 60) or "x"
     pid = "p" + kurz_id(basis, laenge=10)
@@ -361,7 +381,7 @@ def produkte_lernen(sp: dict[str, Any], bon_id: str) -> int:
     namen = {schluessel(x.get("name"), 60): pid for pid, x in sp["produkte"].items() if not x.get("zu")}
     neu = 0
     for key, p in zip(positions_schluessel(bon["positionen"]), bon["positionen"], strict=False):
-        if p["typ"] != "ware" or (hand.get(key) or {}).get("produkt"):
+        if p["typ"] != "ware" or (hand.get(key) or {}).get("produkt") or unlesbar(p):
             continue
         zk = zuordnung_schluessel(hk, p["text"])
         pid = produkt_ziel(sp, sp["zuordnungen"].get(zk))
@@ -454,8 +474,10 @@ def bon_aufbereiten(bon_id: str, sp: dict[str, Any], *, konto_namen: list[str] |
         pid = None
         prod: dict[str, Any] = {}
         if p["typ"] == "ware":
-            pid = produkt_ziel(sp, h.get("produkt") or sp["zuordnungen"].get(zuordnung_schluessel(hk, p["text"])))
+            pid = _pos_produkt(sp, hk, p, h)
             prod = sp["produkte"].get(pid) or {} if pid else {}
+            if unlesbar(p):
+                q["unlesbar"] = True  # ab 1.3.0: Platzhalter – ohne Produkt, bis du ihm eins gibst
         q["produkt"] = pid or ""
         if prod:
             q["name"] = prod.get("name") or q["name"]
@@ -857,6 +879,35 @@ def _kategorie_optionen() -> list[dict[str, str]]:
     return [{"wert": k["id"], "name": k["name"]} for k in KATEGORIEN if k["id"] != "pfand"]
 
 
+def _dok_felder(b: dict[str, Any]) -> dict[str, Any]:
+    """Wo der peBs Assistent den Kassenzettel eines Eintrags zeigt: `dokument` = Kennung des Dokuments im Assistenten
+    (ab Assistent 1.52.0), `paperless_id` = Kennung in Paperless (auch ältere Assistenten)."""
+    aus: dict[str, Any] = {}
+    if isinstance(b.get("paperless_id"), int) and b["paperless_id"] > 0:
+        aus["paperless_id"] = b["paperless_id"]
+    if b.get("dok"):
+        aus["dokument"] = str(b["dok"])
+    return aus
+
+
+def _fundstelle(b: dict[str, Any], q: dict[str, Any]) -> str:
+    """Wo eine Zeile auf dem Kassenzettel steht – zwischen welchen gedruckten Zeilen (so findet man sie schnell)."""
+    pos = b.get("positionen") or []
+    i = next((n for n, x in enumerate(pos) if x.get("key") == q.get("key")), -1)
+    if i < 0:
+        return ""
+    vor = txt(pos[i - 1].get("text"), 40) if i > 0 else ""
+    nach = txt(pos[i + 1].get("text"), 40) if i + 1 < len(pos) else ""
+    preis = euro(q.get("preis"))
+    if vor and nach:
+        return f"Auf dem Bon steht sie zwischen „{vor}“ und „{nach}“ ({preis})."
+    if nach:
+        return f"Auf dem Bon ist sie die erste Zeile, vor „{nach}“ ({preis})."
+    if vor:
+        return f"Auf dem Bon ist sie die letzte Zeile, nach „{vor}“ ({preis})."
+    return f"Auf dem Bon ist sie die einzige Zeile ({preis})."
+
+
 def entscheidungen(sp: dict[str, Any], bons: list[dict[str, Any]], *, lesen_moeglich: bool = True,
                    pfad: str = "") -> dict[str, Any]:
     """Einträge für „Zu entscheiden“: Bons, deren Summe nicht stimmt, Produkte ohne Kategorie und (ab 1.2.0)
@@ -883,7 +934,7 @@ def entscheidungen(sp: dict[str, Any], bons: list[dict[str, Any]], *, lesen_moeg
             "hinweis": (f"Die Positionen ergeben {euro(abs(diff))} {'weniger' if diff > 0 else 'mehr'} als die Summe "
                         "auf dem Bon – vermutlich ist eine Zeile nicht lesbar gewesen. Der Rest bleibt in der "
                         "Kategorie der Buchung." + (f" {lesen.get('antwort')}" if lesen.get("antwort") else "")),
-            **({"paperless_id": b["paperless_id"]} if b.get("paperless_id") else {}),
+            **_dok_felder(b),
             "aktionen": aktionen,
             "details": [{"id": f"pos:{b['id']}:{q['key']}", "titel": q["name"], "text": q["text"],
                          "betrag": -q["preis"]} for q in b["positionen"]][:60],
@@ -906,14 +957,27 @@ def entscheidungen(sp: dict[str, Any], bons: list[dict[str, Any]], *, lesen_moeg
     kat_offen = []
     for pid, e in ohne.items():
         q, b = e["q"], e["b"]
+        felder = [{"key": "kategorie", "name": "Kategorie", "typ": "auswahl", "pflicht": True,
+                   "optionen": _kategorie_optionen()}]
+        if q.get("unlesbar") and not q.get("produkt"):
+            # ab 1.3.0: Claude konnte die Zeile nicht lesen – du siehst auf dem Kassenzettel nach (Dokument im Eintrag)
+            hinweis = (f"Claude konnte diese Zeile nicht lesen. {_fundstelle(b, q)} Unter „Dokument anzeigen“ siehst "
+                       "du den Kassenzettel. Deine Wahl gilt nur für diese Zeile; mit einem Namen wird daraus ein "
+                       "Produkt, das sich im Preisvergleich wiederfindet.")
+            felder.append({"key": "name", "name": "Was ist es?", "typ": "text", "wert": "",
+                           "hinweis": "Was auf dem Kassenzettel steht, z. B. „Gurken“ – leer lassen, wenn es auch "
+                                      "dort nicht zu lesen ist"})
+        else:
+            hinweis = ("Claude konnte keine Kategorie zuordnen. Deine Wahl gilt für alle Käufe dieses Produkts. "
+                       "Unter „Dokument anzeigen“ siehst du den Kassenzettel.")
         kat_offen.append({
             "id": f"prod:{pid}", "datum": b["datum"], "titel": q["name"],
             "unter": f"{b['haendler']} · Bonzeile „{q['text']}“"
                      + (f" · {e['anzahl']} Käufe" if e["anzahl"] > 1 else ""),
             "betrag": -r2(e["summe"]),
-            "hinweis": "Claude konnte keine Kategorie zuordnen. Deine Wahl gilt für alle Käufe dieses Produkts.",
-            "felder": [{"key": "kategorie", "name": "Kategorie", "typ": "auswahl", "pflicht": True,
-                        "optionen": _kategorie_optionen()}],
+            "hinweis": hinweis,
+            **_dok_felder(b),
+            "felder": felder,
             "aktionen": [{"key": "kategorie", "name": "Übernehmen", "icon": "mdi:check", "formular": True,
                           "haupt": True},
                          {"key": "so_lassen", "name": "Sonstiges lassen", "icon": "mdi:dots-horizontal"}],
@@ -1022,6 +1086,7 @@ def _doppelt_eintrag(g: list[dict[str, Any]]) -> dict[str, Any]:
             "angaben": [["Summe", "stimmt" if p["stimmt"] or b["summe_ok"] else
                          f"die Artikel ergeben {euro(p['positionen'])}"],
                         ["Gelesen", datum_de(str(b.get("stand") or "")[:10])]],
+            **_dok_felder(b),  # ab 1.3.0: jeden Kassenzettel einzeln ansehen (Assistent ab 1.52.0)
             "aktionen": [{"key": "behalten", "name": "Diesen behalten", "icon": "mdi:check"}],
         })
     return {
@@ -1033,7 +1098,7 @@ def _doppelt_eintrag(g: list[dict[str, Any]]) -> dict[str, Any]:
         "hinweis": "Gleicher Laden, Tag und Betrag – vermutlich derselbe Einkauf mehrfach (Papierbon und eBon oder "
                    "zweimal gescannt). Bis du entscheidest, zählen alle. „Doppelt“ behält den ersten in den Details "
                    "(Summe stimmt, die meisten Artikel); „Diesen behalten“ an einer Zeile wählt selbst.",
-        **({"paperless_id": erster["paperless_id"]} if erster.get("paperless_id") else {}),
+        **_dok_felder(erster),
         "aktionen": [{"key": "behalten", "name": "Doppelt – den ersten behalten", "icon": "mdi:check", "haupt": True},
                      {"key": "verschieden", "name": "Verschiedene Einkäufe", "icon": "mdi:call-split"}],
         "details": zeilen, "details_titel": f"Die {len(g)} Kassenzettel",
@@ -1056,7 +1121,7 @@ def position_aendern(sp: dict[str, Any], bon_id: str, key: str, *, kategorie: st
     hk = bon.get("haendler_key") or haendler_schluessel(bon.get("haendler"))
     hand_pos = sp["hand"].setdefault(bon_id, {}).setdefault("positionen", {})
     h = hand_pos.setdefault(key, {})
-    pid = produkt_ziel(sp, h.get("produkt") or sp["zuordnungen"].get(zuordnung_schluessel(hk, p["text"])))
+    pid = _pos_produkt(sp, hk, p, h)
     texte = []
     if kategorie is not None:
         if kategorie and kategorie not in KATEGORIE_IDS:
@@ -1099,7 +1164,11 @@ def position_aendern(sp: dict[str, Any], bon_id: str, key: str, *, kategorie: st
         ziel = produkt_ziel(sp, produkt) if produkt else None
         if produkt and not ziel:
             return {"ok": False, "fehler": "Dieses Produkt gibt es nicht."}
-        if ziel:
+        if ziel and unlesbar(p):
+            # nicht lesbare Zeile: nur diese Position – keine Zuordnung für den Laden (die nächste ist etwas anderes)
+            h["produkt"] = ziel
+            texte.append(f"Diese Zeile ist „{sp['produkte'][ziel]['name']}“.")
+        elif ziel:
             sp["zuordnungen"][zuordnung_schluessel(hk, p["text"])] = ziel
             h.pop("produkt", None)
             texte.append(f"Die Bonzeile „{p['text']}“ ist ab jetzt immer „{sp['produkte'][ziel]['name']}“.")
@@ -1110,6 +1179,70 @@ def position_aendern(sp: dict[str, Any], bon_id: str, key: str, *, kategorie: st
     if not sp["hand"].get(bon_id):
         sp["hand"].pop(bon_id, None)
     return {"ok": True, "text": " ".join(texte) or "Gespeichert."}
+
+
+def position_benennen(sp: dict[str, Any], bon_id: str, key: str, name: Any, kategorie: str) -> dict[str, Any]:
+    """Ab 1.3.0: Eine Zeile, die Claude nicht lesen konnte, selbst benennen (aus „Zu entscheiden“). Gibt es schon ein
+    Produkt mit diesem Namen, zählt die Zeile dort; sonst entsteht es mit dieser Kategorie. Nur diese Position – die
+    Bonzeile bekommt keine Zuordnung für den Laden."""
+    name = txt(name, 80)
+    if not name:
+        return {"ok": False, "fehler": "Bitte einen Namen eintippen."}
+    if kategorie not in KATEGORIE_IDS:
+        return {"ok": False, "fehler": "Unbekannte Kategorie."}
+    bon = sp["bons"].get(bon_id)
+    if not bon:
+        return {"ok": False, "fehler": "Diesen Bon gibt es nicht."}
+    keys = positions_schluessel(bon["positionen"])
+    if key not in keys:
+        return {"ok": False, "fehler": "Diese Position gibt es nicht (mehr)."}
+    p = bon["positionen"][keys.index(key)]
+    if p["typ"] != "ware":
+        return {"ok": False, "fehler": "Nur Artikel lassen sich benennen."}
+    hk = bon.get("haendler_key") or haendler_schluessel(bon.get("haendler"))
+    basis = schluessel(name, 60)
+    # vorhandenes Produkt mit diesem Namen (ein zusammengeführtes zählt bei seinem Ziel)
+    pid = next((z for z in (produkt_ziel(sp, x) for x, prod in sp["produkte"].items()
+                            if schluessel(prod.get("name"), 60) == basis) if z), None)
+    h = sp["hand"].setdefault(bon_id, {}).setdefault("positionen", {}).setdefault(key, {})
+    if pid:
+        prod = sp["produkte"][pid]
+        h["produkt"] = pid
+        if prod.get("kategorie") == kategorie:
+            h.pop("kategorie", None)
+        else:  # das Produkt gibt es schon mit anderer Kategorie – deine Wahl gilt für diesen Kauf
+            h["kategorie"] = kategorie
+        return {"ok": True, "text": f"Diese Zeile zählt jetzt als „{prod['name']}“ ({kategorie_name(kategorie)})."}
+    pid = _produkt_anlegen(sp, {"name": name, "kategorie": kategorie}, bon.get("datum") or "", hk)
+    sp["produkte"][pid]["kategorie_hand"] = True
+    h["produkt"] = pid
+    h.pop("kategorie", None)
+    return {"ok": True, "text": f"Neues Produkt „{name}“ ({kategorie_name(kategorie)}) – gilt auch für künftige Käufe "
+                                "mit diesem Namen."}
+
+
+def unlesbare_loesen(sp: dict[str, Any]) -> int:
+    """Ab 1.3.0: Vor 1.3.0 bekamen nicht lesbare Zeilen ein gemeinsames Produkt und eine Zuordnung je Laden – die
+    Zuordnungen fallen weg und das Produkt, wenn nichts mehr darauf zeigt und du nichts daran geändert hast. Rückgabe:
+    entfernte Zuordnungen und Produkte."""
+    weg = 0
+    for bon in sp["bons"].values():
+        hk = bon.get("haendler_key") or haendler_schluessel(bon.get("haendler"))
+        for p in bon.get("positionen") or []:
+            if p.get("typ") == "ware" and unlesbar(p) and sp["zuordnungen"].pop(zuordnung_schluessel(hk, p["text"]),
+                                                                                None):
+                weg += 1
+    benutzt = set(sp["zuordnungen"].values())
+    benutzt |= {hp.get("produkt") for h in sp["hand"].values() for hp in (h.get("positionen") or {}).values()}
+    benutzt |= {prod.get("zu") for prod in sp["produkte"].values()}
+    for pid, prod in list(sp["produkte"].items()):
+        if pid in benutzt or not unlesbar({"name": prod.get("name")}):
+            continue
+        if any(prod.get(k) for k in ("kategorie_hand", "konto", "fuer", "zu")):
+            continue
+        sp["produkte"].pop(pid)
+        weg += 1
+    return weg
 
 
 def produkt_aendern(sp: dict[str, Any], pid: str, werte: dict[str, Any]) -> dict[str, Any]:
