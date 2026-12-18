@@ -294,6 +294,13 @@ def test_zeile_ohne_namen_waehrend_neu_lesen_und_ohne_vorschlag():
     assert "0,95 €" in grund and "„2 x“" in grund
 
 
+def test_kurz_an_der_wortgrenze():
+    """Ab 1.4.1: Claudes Notiz zum Bon wird nie mitten im Wort abgeschnitten."""
+    assert logik.kurz("kurz genug", 300) == "kurz genug"
+    assert logik.kurz("eins zwei drei vier", 12) == "eins zwei …"
+    assert logik.kurz("eins, zwei drei", 10) == "eins …"
+
+
 def test_kategorie_unklar_knoepfe_sagen_was_sie_tun():
     """Ab 1.4.0: „Kategorie wählen …“ statt „Übernehmen“, „Als Sonstiges lassen“, Auswahl ohne Vorauswahl."""
     sp = _sp()

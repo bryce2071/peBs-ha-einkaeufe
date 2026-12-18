@@ -50,6 +50,14 @@ def txt(wert: Any, laenge: int = 200) -> str:
     return " ".join(str(wert).split())[:laenge]
 
 
+def kurz(wert: Any, laenge: int) -> str:
+    """Ab 1.4.1: Text in einer Zeile, an einer Wortgrenze gekürzt – mit „…“, nie mitten im Wort."""
+    t = txt(wert, 100_000)
+    if len(t) <= laenge:
+        return t
+    return t[:laenge].rsplit(" ", 1)[0].rstrip(",;:–- ") + " …"
+
+
 def r2(x: float) -> float:
     return round(float(x) + 0.0, 2)
 
@@ -1009,7 +1017,7 @@ def unlesbar_eintrag(b: dict[str, Any], q: dict[str, Any], *, lesen_moeglich: bo
            "Fall gibt es die Zeile auf dem Bon gar nicht.")
     zeilen = [" ".join(x for x in (was, _fundstelle(b, q)) if x)]
     if b.get("hinweis"):
-        zeilen.append(f"Claudes Notiz zum Bon: „{txt(b['hinweis'], 240)}“")
+        zeilen.append(f"Claudes Notiz zum Bon: „{kurz(b['hinweis'], 300)}“")
     zeilen.append("Was die Knöpfe tun:")
     zeilen += [f"· „{_dazu_knopf(k)}“: Die {preis} gehören zu diesem Artikel – zusammen "
                f"{_stueck_text(k['menge'])} Stück für {euro(k['preis'])}." for k in kandidaten]
