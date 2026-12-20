@@ -84,3 +84,12 @@
   `datum`, `konto`, `betrag`, `name`, `grund`, `aufgeteilt`) und in `kategorien_namen` die Kategorien im Konto. Die
   Karte springt mit `?pebs_suche=` (erstes Wort des Empfängers und Betrag) in deren Karte, deren Karte mit
   `window.pebsEinkaeufe.oeffnen` hierher. Signal `pebs_kontoauszuege_neu`.
+
+## peBs-Verbund (ab 1.6.0)
+
+- Zentrale im peBs Assistenten (ab 1.69.0, Beschreibung dort in `docs/verbund.md`). Dienst `verbund_suchen` (nur
+  Antwort, `logik.verbund_suchen`): Bezüge `dokument:` (Kennung im Assistenten = Bon-Kennung „d…“), `paperless:`,
+  `buchung:` (Zuordnung aus peBs Kontoauszüge, `sp["buchungen"]`) → Kassenzettel (titel, text, Link `pebs_einkauf`).
+  `logik.verbund_bezuege` (dazu schwach der Laden) – in der Karte gleich gebaut unter jedem aufgeklappten Kassenzettel
+  (gemeinsamer Baustein `PebsVerbund`, gleich in allen peBs-Karten, nach „Weitergeben“). Keine eigenen Einträge im
+  Verbund (kein `verbund_eintraege`).

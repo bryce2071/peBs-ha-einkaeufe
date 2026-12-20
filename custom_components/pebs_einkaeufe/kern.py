@@ -36,6 +36,7 @@ from .const import (
     SPEICHER_SCHLUESSEL,
     SPEICHER_VERSION,
     START_VERZOEGERUNG_S,
+    VERBUND_NAME,
     VERSION,
 )
 
@@ -324,6 +325,9 @@ class Kern:
             return self.daten(d)
         if name == "aktualisieren":
             return await self.aktualisieren("hand")
+        if name == "verbund_suchen":  # peBs-Verbund (ab 1.6.0), nur lesen
+            return {"ok": True, "name": VERBUND_NAME, "karte": KARTE_TYP,
+                    "treffer": logik.verbund_suchen(self.bons, d.get("bezuege"), KARTE_TYP)}
         if name == "kategorien":
             return {"ok": True, **logik.kategorien_fuer_claude(self.sp, self.konto_namen)}
         if name == "bons":

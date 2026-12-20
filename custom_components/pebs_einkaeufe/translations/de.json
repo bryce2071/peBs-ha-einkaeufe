@@ -260,6 +260,16 @@
           "description": "Werte aus dem Formular."
         }
       }
+    },
+    "verbund_suchen": {
+      "name": "Verbund: Kassenzettel suchen",
+      "description": "Für die Zentrale im peBs Assistenten (peBs-Verbund): Kassenzettel zu Bezügen anderer Integrationen (Dokument im Assistenten, Paperless-Kennung, Buchung) – liest nur.",
+      "fields": {
+        "bezuege": {
+          "name": "Bezüge",
+          "description": "Liste wie [\"dokument:d1a2b3c4\"]."
+        }
+      }
     }
   }
 }

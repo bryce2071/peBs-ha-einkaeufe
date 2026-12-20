@@ -166,3 +166,11 @@ assistent_entscheiden:
     werte:
       selector:
         object:
+
+verbund_suchen:
+  fields:
+    bezuege:
+      required: true
+      example: '["dokument:d1a2b3c4"]'
+      selector:
+        object:

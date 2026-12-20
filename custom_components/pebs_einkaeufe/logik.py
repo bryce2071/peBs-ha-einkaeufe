@@ -1590,3 +1590,55 @@ def doppelte_entfernen(sp: dict[str, Any]) -> list[str]:
         sp["hand"].pop(bid, None)
         sp["lesen"].pop(bid, None)
     return weg
+
+
+# ---------------------------------------------------------------- peBs-Verbund (ab 1.6.0)
+
+def verbund_bezuege(b: dict[str, Any]) -> list[str]:
+    """Bezüge eines aufbereiteten Kassenzettels für die Zentrale im peBs Assistenten: Dokument im Assistenten,
+    Paperless-Kennung, Buchung in peBs Kontoauszüge, schwach der Laden."""
+    aus: list[str] = []
+    dok = str(b.get("dok") or (b.get("id") if str(b.get("id") or "").startswith("d") else "") or "")
+    if re.fullmatch(r"d[0-9a-z]{2,39}", dok):
+        aus.append(f"dokument:{dok}")
+    if b.get("paperless_id"):
+        aus.append(f"paperless:{b['paperless_id']}")
+    uid = str((b.get("buchung") or {}).get("uid") or "")
+    if uid:
+        aus.append(f"buchung:{uid}")
+    if b.get("haendler_key"):
+        aus.append(f"haendler:{str(b['haendler_key'])[:60]}")
+    return aus
+
+
+def verbund_suchen(bons: list[dict[str, Any]], bezuege: Any, karte: str) -> list[dict[str, Any]]:
+    """Kassenzettel zu Bezügen anderer Integrationen (Dokument, Paperless-Kennung, Buchung)."""
+    wunsch = {}
+    for t in bezuege if isinstance(bezuege, list) else []:
+        art, _, wert = str(t or "").partition(":")
+        art = art.strip().lower()
+        if art in ("dokument", "paperless") and wert.strip():
+            wunsch[f"{art}:{wert.strip().lower()}"] = str(t)
+        elif art == "buchung" and wert.strip():
+            wunsch[f"buchung:{wert.strip()}"] = str(t)
+    if not wunsch:
+        return []
+    aus = []
+    for b in bons:
+        eigene = [x if x.startswith("buchung:") else x.lower() for x in verbund_bezuege(b)]
+        treffer = next((wunsch[k] for k in eigene if k in wunsch), None)
+        if not treffer:
+            continue
+        d = str(b.get("datum") or "")
+        teile = [f"{d[8:10]}.{d[5:7]}.{d[:4]}" if len(d) >= 10 else "", f"{b.get('anzahl') or 0} Artikel",
+                 "nicht mitgezählt" if b.get("aus") else ""]
+        summe = b.get("summe")
+        aus.append({"art": "kassenzettel", "id": b["id"],
+                    "titel": f"Kassenzettel {b.get('haendler') or ''}".strip()
+                             + (f" {summe:.2f} €".replace(".", ",") if isinstance(summe, (int, float)) else ""),
+                    "text": " · ".join(t for t in teile if t), "datum": d[:10] or None,
+                    "betrag": summe, "bezug": treffer, "stark": True,
+                    "link": {"karte": karte, "parameter": {"pebs_einkauf": b["id"]}}})
+        if len(aus) >= 25:
+            break
+    return aus

@@ -260,6 +260,16 @@
           "description": "Form values."
         }
       }
+    },
+    "verbund_suchen": {
+      "name": "Network: find receipts",
+      "description": "For the hub in peBs Assistent (peBs network): receipts matching references of other integrations (Assistent document, Paperless id, booking) – read only.",
+      "fields": {
+        "bezuege": {
+          "name": "References",
+          "description": "List like [\"dokument:d1a2b3c4\"]."
+        }
+      }
     }
   }
 }
