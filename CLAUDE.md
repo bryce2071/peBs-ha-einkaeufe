@@ -93,3 +93,6 @@
   `logik.verbund_bezuege` (dazu schwach der Laden) – in der Karte gleich gebaut unter jedem aufgeklappten Kassenzettel
   (gemeinsamer Baustein `PebsVerbund`, gleich in allen peBs-Karten, nach „Weitergeben“). Keine eigenen Einträge im
   Verbund (kein `verbund_eintraege`).
+- `PebsPosition` ab 1.6.1: fängt `wurzel.innerHTML = …` ab und hält die Höhe der Karte, bis die neue `ha-card` ihren
+  Inhalt zeigt (Lit zeichnet erst im nächsten Microtask – vorher rollte die Seite beim Tippen ganz nach oben); beim
+  Tippen gelten zuerst Elemente mit `data-…`/`id`, dann erst Klassen. Gleich in allen peBs-Karten (seit 24.12.2026).
