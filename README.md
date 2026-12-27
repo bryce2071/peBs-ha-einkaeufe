@@ -5,6 +5,9 @@ Home-Assistant-Integration: **Kassenzettel bis zum einzelnen Artikel** – was w
 **Preisverlauf** je Produkt, **Preisvergleich** zwischen Läden, **persönlicher Teuerung** – und mit der **Aufteilung der
 passenden Buchung** in peBs Kontoauszüge nach den Kategorien der Artikel.
 
+> **Start von Home Assistant (ab 1.10.2):** Neu geholt wird erst, wenn Home Assistant fertig gestartet ist – so hält das
+> Einlesen den Start nicht auf. Ein paar Minuten danach ist alles aktuell.
+
 ## Woher die Kassenzettel kommen
 
 | Quelle | Was | Wie |
