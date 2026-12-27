@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.6.2";
+  const VERSION = "1.6.3";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -332,6 +332,8 @@
   // Anfang zu sehen ist ({ ganz: true }: das ganze Element, wenn es passt); nur Sprünge aus einer anderen Karte dürfen
   // mit { oben: true } an den oberen Rand. Erkannt werden Elemente am Merkmal (data-…, id, name, for, href; sonst Tag und
   // Klassen) und ihrer Nummer darunter – so übersteht der Halt das Neuzeichnen (innerHTML).
+  // „Weitere zeigen“ (Attribut data-pebs-weiter am Knopf, bei Umschaltern nur im zugeklappten Zustand): gehalten wird,
+  // was über dem Knopf steht, nicht der Knopf oder das Nächste – neue Zeilen wachsen nach unten, die Ansicht bleibt stehen.
   // Einbinden: PebsPosition.anbinden(this.shadowRoot) direkt nach attachShadow; mehrfaches Anbinden schadet nicht.
   class PebsPosition {
     static anbinden(wurzel) {
@@ -542,6 +544,9 @@
       kette.sort((a, b) => b.sel.includes("[") - a.sel.includes("["));
       const oben = this.obenFinden();
       if (oben) kette.push(oben); // zur Not: was oben im Bild ist
+      const weiter = pfad.find((n) => n?.nodeType === 1 && n.hasAttribute?.("data-pebs-weiter"));
+      const fest = weiter ? this.darueber(weiter) : null;
+      if (fest) kette.splice(0, kette.length, fest);
       if (!kette.length) return;
       PebsPosition.alle.add(this);
       this.anschliessen();
@@ -549,6 +554,18 @@
       this.halt = { kette, seit: jetzt, ende: jetzt + PebsPosition.FENSTER, max: jetzt + PebsPosition.MAX,
         hoehe: host.getBoundingClientRect().height || 0 };
       this.wecker();
+    }
+
+    // Was über einem Knopf „Weitere zeigen“ steht (am Knopf hochsteigen, bis davor etwas mit Merkmal kommt)
+    darueber(knopf) {
+      for (let n = knopf; n && n.getRootNode?.() === this.wurzel; n = n.parentElement) {
+        const oben = n.getBoundingClientRect().top;
+        for (let v = n.previousElementSibling; v; v = v.previousElementSibling) {
+          const k = v.getBoundingClientRect().bottom <= oben + 1 ? this.eintrag(v) : null;
+          if (k) return { ...k, danach: null, davor: null };
+        }
+      }
+      return null;
     }
 
     eintrag(el) {
@@ -3427,7 +3444,7 @@
           <div class="b">${eur(k.summe)}<small>${ok(k.anteil) ? `${zahlF(k.anteil * 100)} %` : ""}</small></div>
           <div class="balken"><div style="width:${Math.max(0, (100 * k.summe) / max).toFixed(1)}%;background:${this._katFarbe(k.id)}"></div></div></div>`;
       }).join("");
-      if (liste.length > anzahl) html += `<div class="knoepfe"><button class="k" data-aktion="katAlle">${offen ? "Weniger zeigen" : `Alle ${liste.length} Kategorien`}</button></div>`;
+      if (liste.length > anzahl) html += `<div class="knoepfe"><button class="k" data-aktion="katAlle"${offen ? "" : " data-pebs-weiter"}>${offen ? "Weniger zeigen" : `Alle ${liste.length} Kategorien`}</button></div>`;
       return html;
     }
 
@@ -3504,7 +3521,7 @@
         }
         teile.push(this._bonZeileHtml(b));
       }
-      if (liste.length > zeigen.length) teile.push(`<div class="knoepfe"><button class="k" data-aktion="mehr|bons">Weitere ${Math.min(60, liste.length - zeigen.length)} von ${liste.length - zeigen.length} zeigen</button></div>`);
+      if (liste.length > zeigen.length) teile.push(`<div class="knoepfe"><button class="k" data-aktion="mehr|bons" data-pebs-weiter>Weitere ${Math.min(60, liste.length - zeigen.length)} von ${liste.length - zeigen.length} zeigen</button></div>`);
       return teile.join("");
     }
 
@@ -3725,7 +3742,7 @@
       teile.push(`<div class="klein">${liste.length} Produkte</div>`);
       const zeigen = liste.slice(0, this._mehr.produkte);
       for (const p of zeigen) teile.push(this._produktZeileHtml(p));
-      if (liste.length > zeigen.length) teile.push(`<div class="knoepfe"><button class="k" data-aktion="mehr|produkte">Weitere ${Math.min(60, liste.length - zeigen.length)} von ${liste.length - zeigen.length} zeigen</button></div>`);
+      if (liste.length > zeigen.length) teile.push(`<div class="knoepfe"><button class="k" data-aktion="mehr|produkte" data-pebs-weiter>Weitere ${Math.min(60, liste.length - zeigen.length)} von ${liste.length - zeigen.length} zeigen</button></div>`);
       return teile.join("");
     }
 
@@ -3759,7 +3776,7 @@
       const zeilen = [...verlauf].reverse().slice(0, this._offen.has(`prk:${p.id}`) ? 200 : 8);
       teile.push(`<table><thead><tr><th>Datum</th><th>Laden</th><th class="z">Menge</th><th class="z">Preis</th><th class="z">${p.vergleich === "grund" ? esc(EINHEIT_TEXT[p.einheit] || "€") : "€/Stück"}</th></tr></thead><tbody>
         ${zeilen.map((v) => `<tr><td><button class="link" data-aktion="zumBon|${esc(v.bon)}">${esc(datumK(v.datum))}</button></td><td>${esc(v.laden)}</td><td class="z">${esc(v.mengeneinheit === "stk" ? `${zahlF(v.menge, v.menge % 1 ? 2 : 0)}×` : `${zahlF(v.menge, 3)} ${v.mengeneinheit}`)}</td><td class="z">${eur(v.preis)}</td><td class="z">${ok(v.wert) ? esc(zahlF(v.wert, v.wert < 0.1 ? 3 : 2)) : "–"}</td></tr>`).join("")}</tbody></table>
-        ${verlauf.length > 8 || p.anzahl > verlauf.length ? `<div class="knoepfe"><button class="k" data-aktion="alleKaeufe|${esc(p.id)}">${this._offen.has(`prk:${p.id}`) ? "Weniger zeigen" : `Alle ${p.anzahl} Käufe`}</button></div>` : ""}`);
+        ${verlauf.length > 8 || p.anzahl > verlauf.length ? `<div class="knoepfe"><button class="k" data-aktion="alleKaeufe|${esc(p.id)}"${this._offen.has(`prk:${p.id}`) ? "" : " data-pebs-weiter"}>${this._offen.has(`prk:${p.id}`) ? "Weniger zeigen" : `Alle ${p.anzahl} Käufe`}</button></div>` : ""}`);
       // Bearbeiten
       if (this._form?.art === "produkt" && this._form.id === p.id) teile.push(this._produktFormHtml(p));
       else {
@@ -3821,7 +3838,7 @@
       if (mehrere.length) {
         teile.push(`<h3><ha-icon icon="mdi:scale-balance"></ha-icon>In mehreren Läden gekauft<span class="r">${mehrere.length}</span></h3>`);
         teile.push(mehrere.slice(0, this._offen.has("vgl_alle") ? 500 : 40).map((x) => this._sorteHtml(x)).join(""));
-        if (mehrere.length > 40) teile.push(`<div class="knoepfe"><button class="k" data-aktion="vglAlle">${this._offen.has("vgl_alle") ? "Weniger zeigen" : `Alle ${mehrere.length} zeigen`}</button></div>`);
+        if (mehrere.length > 40) teile.push(`<div class="knoepfe"><button class="k" data-aktion="vglAlle"${this._offen.has("vgl_alle") ? "" : " data-pebs-weiter"}>${this._offen.has("vgl_alle") ? "Weniger zeigen" : `Alle ${mehrere.length} zeigen`}</button></div>`);
       }
       if (einzeln.length) {
         const offen = this._offen.has("einzeln") || !mehrere.length;
