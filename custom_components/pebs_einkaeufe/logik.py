@@ -14,6 +14,7 @@ Alles hier arbeitet auf einfachen Dicts und ist mit ``python -m pytest tests`` o
 
 from __future__ import annotations
 
+from collections import Counter
 from datetime import date, timedelta
 import hashlib
 from itertools import combinations
@@ -34,6 +35,10 @@ from .const import (
     KONTO_UNTER_NICHT,
     MAX_POSITIONEN,
     DOPPELT_MINUTEN,
+    DUBLETTEN_MELDUNGEN_MAX,
+    SICHER_ANTEIL,
+    SICHER_MINUTEN,
+    SICHER_PREISE,
     SUMME_TOLERANZ,
     TYPEN,
     ZAHLARTEN,
@@ -660,6 +665,7 @@ def bon_aufbereiten(bon_id: str, sp: dict[str, Any], *, konto_namen: list[str] |
         "pruefung": pruefung, "sicherheit": bon.get("sicherheit") or "", "hinweis": bon.get("hinweis") or "",
         "person": bon_person, "aus": bool(hand_bon.get("aus")), "summe_ok": bool(hand_bon.get("summe_ok")),
         "doppelt_von": str(hand_bon.get("doppelt_von") or "") if hand_bon.get("aus") else "",
+        "doppelt_auto": bool(hand_bon.get("doppelt_auto")) if hand_bon.get("aus") else False,
         "notiz": hand_bon.get("notiz") or "", "stand": bon.get("stand") or "",
         "aufteilung": [{"kategorie": k, "betrag": r2(v)} for k, v in sorted(je_konto.items(), key=lambda x: -x[1])
                        if abs(v) >= 0.005],
@@ -1208,11 +1214,89 @@ def doppelt_entscheiden(sp: dict[str, Any], ids: list[str], aktion: str, *, beha
     for i in ids:
         if i != behalten:
             h = sp["hand"].setdefault(i, {})
+            h.pop("doppelt_auto", None)
             h["aus"] = True
             h["doppelt_von"] = behalten
     n = len(ids) - 1
     wer = "Der doppelte Kassenzettel zählt" if n == 1 else f"Die {n} doppelten Kassenzettel zählen"
     return {"ok": True, "text": f"{wer} nicht mehr mit."}
+
+
+def _preise(b: dict[str, Any]) -> Counter[int]:
+    return Counter(round(q["preis"] * 100) for q in b["positionen"])
+
+
+def sicher_doppelt(a: dict[str, Any], b: dict[str, Any]) -> bool:
+    """Ab 1.8.0: ohne Zweifel derselbe Einkauf? Laden, Tag und Betrag stehen schon fest (doppelte_finden). Dazu müssen
+    die Preise der Artikel passen: mit gleicher Uhrzeit (auf die Minute) mindestens SICHER_ANTEIL davon, sonst alle, und
+    dann genug verschiedene – zweimal derselbe Kaffee am Tag ist kein Doppel. Zwei Buchungen im Konto, verschiedene
+    Personen oder Uhrzeiten mehr als SICHER_MINUTEN auseinander: nie von selbst."""
+    ba, bb = (a.get("buchung") or {}).get("uid"), (b.get("buchung") or {}).get("uid")
+    if (ba and bb and ba != bb) or (a.get("person") and b.get("person") and a["person"] != b["person"]):
+        return False
+    pa, pb = _preise(a), _preise(b)
+    if not pa or not pb:
+        return False
+    ma, mb = _minuten(a.get("uhrzeit")), _minuten(b.get("uhrzeit"))
+    if ma is not None and ma == mb:
+        return sum((pa & pb).values()) >= SICHER_ANTEIL * max(sum(pa.values()), sum(pb.values()))
+    if ma is not None and mb is not None and abs(ma - mb) > SICHER_MINUTEN:
+        return False
+    return pa == pb and len(pa) >= SICHER_PREISE
+
+
+def dubletten_aussortieren(sp: dict[str, Any], bons: list[dict[str, Any]], zeit: str) -> list[str]:
+    """Ab 1.8.0: sicher doppelte Kassenzettel zählen von selbst nicht mehr mit (nur eine Meldung, keine Frage). Es
+    bleibt der ältere – außer nur der andere hat eine stimmende Summe oder deine Änderungen an Artikeln. Fehlt der
+    behaltene inzwischen, zählt der andere wieder. Rückgabe: Kennungen, bei denen sich etwas geändert hat."""
+    geaendert = []
+    for bid, h in sp["hand"].items():
+        if h.get("doppelt_von") and h.get("doppelt_auto") and h["doppelt_von"] not in sp["bons"] and bid in sp["bons"]:
+            for k in ("aus", "doppelt_von", "doppelt_auto", "doppelt_gesehen"):
+                h.pop(k, None)
+            geaendert.append(bid)
+
+    def rang(b: dict[str, Any]) -> tuple[Any, ...]:
+        return (not (b["pruefung"]["stimmt"] or b["summe_ok"]),
+                not (sp["hand"].get(b["id"]) or {}).get("positionen"), str(b.get("stand") or "9999"), b["id"])
+
+    for g in doppelte_finden(sp, bons):
+        bleibt, *andere = sorted(g, key=rang)
+        for b in andere:
+            if sicher_doppelt(bleibt, b):
+                h = sp["hand"].setdefault(b["id"], {})
+                h.update(aus=True, doppelt_von=bleibt["id"], doppelt_auto=zeit)
+                h.pop("doppelt_gesehen", None)
+                geaendert.append(b["id"])
+    return geaendert
+
+
+def dubletten_meldungen(sp: dict[str, Any], bons: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Meldungen „war eine Dublette“ für den peBs Assistenten (ab 1.91.0), bis du sie mit „OK“ wegtippst."""
+    je = {b["id"]: b for b in bons}
+    aus = []
+    for bid, h in sp["hand"].items():
+        b = je.get(bid)
+        if b is None or not h.get("doppelt_auto") or not h.get("aus") or h.get("doppelt_gesehen"):
+            continue
+        aus.append((str(h["doppelt_auto"]), {
+            "id": bid, "titel": f"Kassenzettel {b['haendler']} vom {datum_de(b['datum'])} war eine Dublette",
+            "text": f"{euro(b['summe'])} · {b['anzahl']} Artikel · zählt nur noch einmal", "zurueck": True,
+            **_dok_felder(b)}))
+    return [m for _z, m in sorted(aus, key=lambda x: (x[0], x[1]["id"]), reverse=True)][:DUBLETTEN_MELDUNGEN_MAX]
+
+
+def dublette_antwort(sp: dict[str, Any], bid: str, aktion: str) -> dict[str, Any]:
+    """„OK“ bzw. „Doch keine – zurückholen“ an einer Meldung."""
+    h = sp["hand"].get(bid) or {}
+    if not h.get("doppelt_auto"):
+        return {"ok": False, "fehler": "Diese Meldung gibt es nicht mehr."}
+    if aktion == "ok":
+        h["doppelt_gesehen"] = True
+        return {"ok": True, "text": "Gesehen."}
+    if aktion == "zurueck":
+        return bon_aendern(sp, bid, {"aus": False})
+    return {"ok": False, "fehler": "Unbekannte Aktion."}
 
 
 def _woher(b: dict[str, Any]) -> str:
@@ -1240,16 +1324,22 @@ def _doppelt_eintrag(g: list[dict[str, Any]]) -> dict[str, Any]:
         })
     return {
         "id": f"doppelt:{gid}", "datum": erster["datum"],
-        "titel": f"{erster['haendler']} – {len(g)}× derselbe Kassenzettel?",
+        "titel": "Ist das doppelt? " + f"{erster['haendler']}" + (f" – {len(g)} Kassenzettel" if len(g) > 2 else ""),
         "unter": f"{datum_de(erster['datum'])}" + (f" {erster['uhrzeit']}" if erster.get("uhrzeit") else "")
                  + f" · je {euro(erster['summe'])}",
         "betrag": -erster["summe"],
-        "hinweis": "Gleicher Laden, Tag und Betrag – vermutlich derselbe Einkauf mehrfach (Papierbon und eBon oder "
-                   "zweimal gescannt). Bis du entscheidest, zählen alle. „Doppelt“ behält den ersten in den Details "
-                   "(Summe stimmt, die meisten Artikel); „Diesen behalten“ an einer Zeile wählt selbst.",
+        "hinweis": "Gleicher Laden, Tag und Betrag, aber nicht sicher derselbe Einkauf (Uhrzeit oder Artikel weichen ab "
+                   "oder fehlen). Bis du entscheidest, zählen alle. „Ja“ behält den ersten (Summe stimmt, die meisten "
+                   "Artikel); „Diesen behalten“ in den Details wählt selbst.",
+        # ab 1.8.0: beide Kassenzettel direkt unter der Frage (Assistent ab 1.91.0)
+        "paar": [{"titel": "Bleibt bei „Ja“" if nr == 0 else "Zählt bei „Ja“ nicht mehr mit",
+                  "text": f"{b.get('titel') or b['haendler']} · {_woher(b)}",
+                  "angaben": [["Uhrzeit", b.get("uhrzeit") or "keine", b.get("uhrzeit") != erster.get("uhrzeit")],
+                              ["Artikel", str(b["anzahl"]), b["anzahl"] != erster["anzahl"]],
+                              ["Summe", euro(b["summe"])]], **_dok_felder(b)} for nr, b in enumerate(g[:4])],
         **_dok_felder(erster),
-        "aktionen": [{"key": "behalten", "name": "Doppelt – den ersten behalten", "icon": "mdi:check", "haupt": True},
-                     {"key": "verschieden", "name": "Verschiedene Einkäufe", "icon": "mdi:call-split"}],
+        "aktionen": [{"key": "behalten", "name": "Ja, doppelt", "icon": "mdi:check", "haupt": True},
+                     {"key": "verschieden", "name": "Nein, verschiedene Einkäufe", "icon": "mdi:call-split"}],
         "details": zeilen, "details_titel": f"Die {len(g)} Kassenzettel",
     }
 
@@ -1530,7 +1620,10 @@ def bon_aendern(sp: dict[str, Any], bon_id: str, werte: dict[str, Any], haushalt
             else:
                 h.pop(feld, None)
                 if feld == "aus":
-                    h.pop("doppelt_von", None)
+                    von = h.pop("doppelt_von", None)
+                    if h.pop("doppelt_auto", None) and von:  # ab 1.8.0: sonst wäre er gleich wieder von selbst weg
+                        sp["verschieden"][paar_schluessel([bon_id, von])] = {"zeit": ""}
+                    h.pop("doppelt_gesehen", None)
                 texte.append(aus_)
     if "notiz" in werte:
         notiz = txt(werte.get("notiz"), 500)

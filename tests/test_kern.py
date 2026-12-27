@@ -286,7 +286,7 @@ def test_doppelte_kassenzettel_entscheiden():
     async def ablauf():
         welt = Welt()
         ebon = copy.deepcopy(BON_A)
-        ebon.update(haendler="REWE", uhrzeit="18:07")
+        ebon.update(haendler="REWE", uhrzeit="18:12")
         welt.dokumente.append({"id": "d9", "einkauf": ebon, "paperless_id": 109, "titel": "eBon",
                                "stand": "2026-12-16T10:00:00+01:00", "person": ""})
         kern = _kern(welt)
@@ -317,5 +317,27 @@ def test_doppelte_kassenzettel_entscheiden():
         erg = await kern.async_dienst("assistent_entscheiden", {"gruppe": "doppelt", "id": "doppelt:d1,d9",
                                                                 "aktion": "behalten"})
         assert erg["ok"] and next(b for b in kern.daten()["bons"] if b["id"] == "d9")["doppelt_von"] == "d1"
+
+    asyncio.run(ablauf())
+
+
+def test_sichere_dublette_nur_meldung():
+    """Ab 1.8.0: von selbst aussortiert, nur gemeldet; „Zurückholen“ über den Assistenten hält auch nach dem Neulesen."""
+    async def ablauf():
+        welt = Welt()
+        welt.dokumente.append({"id": "d9", "einkauf": copy.deepcopy(BON_A), "paperless_id": 109, "titel": "eBon",
+                               "stand": "2026-12-16T10:00:00+01:00", "person": ""})
+        kern = _kern(welt)
+        await kern.async_laden()
+        await kern.aktualisieren("test")
+        assert next(b for b in kern.daten()["bons"] if b["id"] == "d9")["aus"]
+        r = await kern.async_dienst("assistent_offen", {})
+        assert [m["id"] for m in r["meldungen"]] == ["d9"]
+        assert next(g for g in r["gruppen"] if g["key"] == "doppelt")["eintraege"] == []
+        erg = await kern.async_dienst("assistent_entscheiden", {"gruppe": "meldung", "id": "d9", "aktion": "zurueck"})
+        assert erg["ok"]
+        await kern.aktualisieren("test")
+        assert not next(b for b in kern.daten()["bons"] if b["id"] == "d9")["aus"]
+        assert (await kern.async_dienst("assistent_offen", {}))["meldungen"] == []
 
     asyncio.run(ablauf())

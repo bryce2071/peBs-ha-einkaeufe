@@ -183,8 +183,11 @@ class Kern:
                                       "einkaeufe": ko.get("einkaeufe") is not None}
                 except quellen.QuelleFehler as err:
                     fehler.append(str(err))
-            self._speichern()
             await self._rechnen()
+            # ab 1.8.0: sicher doppelte Kassenzettel von selbst aussortieren (nur Meldung, keine Frage)
+            if logik.dubletten_aussortieren(self.sp, self.bons, dt_util.now().isoformat(timespec="seconds")):
+                await self._rechnen()
+            self._speichern()
             self.stand.update(zeit=dt_util.now().isoformat(timespec="seconds"), laeuft=False, fehler=fehler,
                               quellen=stand, grund=grund)
             if fehler:
@@ -447,7 +450,7 @@ class Kern:
     def _assistent_offen(self) -> dict[str, Any]:
         lesen_moeglich = self.hass.services.has_service("pebs_assistent", "werte_lesen")
         e = logik.entscheidungen(self.sp, self.bons, lesen_moeglich=lesen_moeglich)
-        return {"ok": True, "name": NAME, "gruppen": [
+        return {"ok": True, "name": NAME, "meldungen": logik.dubletten_meldungen(self.sp, self.bons), "gruppen": [
             {"key": "kategorie", "titel": "Einkäufe: Kategorie unklar", "icon": "mdi:cart-outline",
              # ab 1.4.0 in Absätzen (peBs Assistent ab 1.53.1 zeigt jede Zeile als eigenen Punkt)
              "text": "Artikel von Kassenzetteln, die Claude keiner Kategorie zuordnen konnte. „Dokument anzeigen“ "
@@ -465,10 +468,12 @@ class Kern:
                      "antippen, „Wieder trennen“.",
              "leer": "Alle Artikel haben eine Kategorie.", "eintraege": e["kategorie"], "verworfen": []},
             {"key": "doppelt", "titel": "Einkäufe: Kassenzettel doppelt?", "icon": "mdi:content-duplicate",
-             "text": "Kassenzettel mit gleichem Laden, Tag und Betrag – vermutlich derselbe Einkauf mehrfach "
-                     "(Papierbon und eBon oder zweimal gescannt). Bis du entscheidest, zählen alle. Der Kassenzettel, "
-                     "der nicht mitzählt, fällt auch aus der Aufteilung der Buchung und aus der Kostenaufstellung. In "
-                     "den Details lässt sich jeder Kassenzettel einzeln anzeigen.",
+             "text": "Kassenzettel mit gleichem Laden, Tag und Betrag, bei denen nicht sicher ist, ob es derselbe "
+                     "Einkauf ist. Beide stehen direkt unter der Frage. Bis du entscheidest, zählen alle. Der "
+                     "Kassenzettel, der nicht mitzählt, fällt auch aus der Aufteilung der Buchung und aus der "
+                     "Kostenaufstellung.\n"
+                     "Sicher doppelte (neu in 1.8: gleiche Uhrzeit bzw. lauter gleiche Preise) sortiert peBs Einkäufe "
+                     "selbst aus – oben unter „Zu tun“ steht dann nur eine Meldung mit „Zurückholen“.",
              "leer": "Kein Kassenzettel doppelt.", "eintraege": e["doppelt"], "verworfen": []},
             {"key": "summe", "titel": "Einkäufe: Summe stimmt nicht", "icon": "mdi:receipt-text-remove-outline",
              "text": "Kassenzettel, bei denen die gelesenen Positionen nicht die Summe auf dem Bon ergeben. "
@@ -482,7 +487,9 @@ class Kern:
         aktion = str(d.get("aktion") or "")
         werte = d.get("werte") or {}
         art, _, kennung = eid.partition(":")
-        if art == "prod":
+        if str(d.get("gruppe") or "") == "meldung":  # ab 1.8.0: „OK“ bzw. „Zurückholen“ an „war eine Dublette“
+            erg = logik.dublette_antwort(self.sp, eid, aktion)
+        elif art == "prod":
             if aktion.startswith("dazu:"):  # ab 1.4.0: Zeile ohne Namen gehört zu einem Artikel des Bons
                 bon_id, _, key = kennung.partition(":")
                 erg = logik.position_dazu(self.sp, bon_id, key, aktion[len("dazu:"):])

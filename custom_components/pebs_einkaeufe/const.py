@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "pebs_einkaeufe"
 NAME: Final = "peBs Einkäufe"
-VERSION: Final = "1.7.0"
+VERSION: Final = "1.8.0"
 
 SPEICHER_SCHLUESSEL: Final = DOMAIN
 SPEICHER_VERSION: Final = 1
@@ -147,6 +147,12 @@ ZAHLARTEN: Final = ("karte", "bar", "gutschein", "sonstiges")
 
 MAX_POSITIONEN: Final = 200  # je Bon
 SUMME_TOLERANZ: Final = 0.05  # € – darüber stimmt die Summe der Positionen nicht mit dem Bon überein
+# ab 1.8.0 sicher doppelt (logik.sicher_doppelt): Uhrzeiten höchstens so weit auseinander, bei gleicher Minute so viel
+# Anteil gleicher Preise, sonst alle Preise gleich und mindestens so viele verschiedene
+SICHER_MINUTEN: Final = 2
+SICHER_ANTEIL: Final = 0.8
+SICHER_PREISE: Final = 4
+DUBLETTEN_MELDUNGEN_MAX: Final = 30
 DOPPELT_MINUTEN: Final = 15  # ab 1.2.0: gleiche Bons mit Uhrzeit höchstens so weit auseinander (Papierbon und eBon)
 ZU_ENTSCHEIDEN_MAX: Final = 40
 # ab 1.4.0: Zeile ohne Namen einem Artikel zuzählen – Betrag = ganzes Vielfaches seines Stückpreises (± 1 Cent)

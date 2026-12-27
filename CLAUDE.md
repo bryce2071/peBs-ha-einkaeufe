@@ -119,5 +119,9 @@
 - Dokumente (Paperless, Synology Drive) prüft und löscht nur peBs Assistent; hier geht es um die eigenen Einträge.
   Vorbild: Repo peBs-Assistent, `dubletten_logik.py`, `dubletten.py`, in der Karte `_dublettenHtml` und
   `_dubletteFrageHtml` (dort in der CLAUDE.md: „Dubletten ab“).
-- Diese Regel ist hier nur festgehalten. Was es in dieser Integration schon gegen Doppeltes gibt, steht oben; bei der
-  nächsten passenden Änderung angleichen. Verlangt eine Regel oben ausdrücklich ein OK vor dem Löschen, vorher fragen.
+- Umgesetzt ab 1.8.0: `logik.sicher_doppelt` (gleiche Minute und 80 % gleiche Preise, sonst alle Preise gleich und
+  mindestens `SICHER_PREISE` verschiedene; nie bei zwei Buchungen, zwei Personen oder mehr als `SICHER_MINUTEN`
+  Abstand), `dubletten_aussortieren` (nach jedem Lesen in `kern.aktualisieren`; `hand[id]`: aus, doppelt_von,
+  doppelt_auto = Zeit), `dubletten_meldungen`/`dublette_antwort` (Feld `meldungen` von `assistent_offen`, Gruppe
+  „meldung“). „Wieder mitzählen“ nach dem Aussortieren von selbst merkt das Paar als `verschieden`. Unsicheres bleibt in `doppelte_finden` mit Feld
+  `paar`; in der Karte `_doppeltPaarHtml`. Vertrag: `docs/verbund.md` im Repo peBs-Assistent, „Dubletten“.

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 
-from conftest import BON_A, HAUSHALT, bons, pos
+from conftest import BON_A, BON_C, HAUSHALT, bons, pos
 
 from custom_components.pebs_einkaeufe import logik
 
@@ -459,3 +459,51 @@ def test_doppelte_kassenzettel():
     assert "doppelt_von" not in sp["hand"].get("d1", {})
     assert not logik.doppelt_entscheiden(sp, ["d1"], "behalten", behalten="d1")["ok"]
     assert not logik.doppelt_entscheiden(sp, ["d1", "d9"], "behalten", behalten="d3")["ok"]
+
+
+def _aufbereitet(sp):
+    return {b["id"]: b for b in logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT)}
+
+
+def test_sichere_dubletten_von_selbst():
+    """Ab 1.8.0: sicher doppelt zählt von selbst nicht mehr, der ältere bleibt; zurückholen gilt für immer."""
+    sp = _sp()
+    sp["bons"]["d1"]["stand"] = "2026-01-01T10:00"
+    logik.bon_uebernehmen(sp, "d9", copy.deepcopy(BON_A), {"quelle": "assistent", "dok": "d9", "stand": "2026-02-01"})
+    scan = copy.deepcopy(BON_A)
+    scan.pop("uhrzeit")
+    logik.bon_uebernehmen(sp, "d8", scan, {"quelle": "assistent", "dok": "d8", "stand": "2026-03-01"})
+    assert sorted(logik.dubletten_aussortieren(sp, list(_aufbereitet(sp).values()), "z1")) == ["d8", "d9"]
+    b = _aufbereitet(sp)
+    assert not b["d1"]["aus"] and b["d9"]["doppelt_von"] == "d1" and b["d9"]["doppelt_auto"]
+    assert logik.entscheidungen(sp, list(b.values()))["doppelt"] == []
+    m = logik.dubletten_meldungen(sp, list(b.values()))
+    assert {x["id"] for x in m} == {"d8", "d9"} and "Dublette" in m[0]["titel"] and m[0]["zurueck"]
+    assert logik.dublette_antwort(sp, "d8", "ok")["ok"]
+    assert [x["id"] for x in logik.dubletten_meldungen(sp, list(b.values()))] == ["d9"]
+    assert logik.dublette_antwort(sp, "d9", "zurueck")["ok"]
+    assert logik.dubletten_aussortieren(sp, list(_aufbereitet(sp).values()), "z2") == []
+    assert not _aufbereitet(sp)["d9"]["aus"]
+    # der behaltene ist weg: der andere zählt wieder
+    sp["bons"].pop("d1")
+    assert logik.dubletten_aussortieren(sp, list(_aufbereitet(sp).values()), "z3")
+    b = _aufbereitet(sp)
+    assert sum(1 for x in ("d8", "d9") if not b[x]["aus"]) >= 1
+
+
+def test_unsichere_dubletten_werden_gefragt():
+    sp = _sp()
+    grund = _aufbereitet(sp)["d1"]
+    anders = copy.deepcopy(grund)
+    anders["uhrzeit"] = "18:12"
+    assert not logik.sicher_doppelt(grund, anders)  # 7 Minuten später
+    anders["uhrzeit"] = "18:05"
+    assert logik.sicher_doppelt(grund, anders)
+    anders["buchung"], a2 = {"uid": "2"}, {**grund, "buchung": {"uid": "1"}}
+    assert not logik.sicher_doppelt(a2, anders)  # zwei Buchungen im Konto
+    # ein einzelner Artikel ohne Uhrzeit, zweimal am Tag: fragen
+    logik.bon_uebernehmen(sp, "d7", copy.deepcopy(BON_C), {"quelle": "assistent", "dok": "d7", "paperless_id": 7})
+    alle = list(_aufbereitet(sp).values())
+    assert logik.dubletten_aussortieren(sp, alle, "z") == []
+    e = logik.entscheidungen(sp, alle)["doppelt"]
+    assert len(e) == 1 and len(e[0]["paar"]) == 2 and e[0]["titel"].startswith("Ist das doppelt?")
