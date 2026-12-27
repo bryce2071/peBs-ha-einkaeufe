@@ -1642,3 +1642,28 @@ def verbund_suchen(bons: list[dict[str, Any]], bezuege: Any, karte: str) -> list
         if len(aus) >= 25:
             break
     return aus
+
+
+LESEN_HINWEIS = ("Es ist ein Kassenzettel bzw. ein Einkauf. Füll das Feld einkauf nach einkauf_anleitung mit allen "
+                 "Positionen.")
+
+
+def korrektur(sp: dict[str, Any], bons: list[dict[str, Any]], d: dict[str, Any], karte: str) -> tuple[dict[str, Any], bool]:
+    """Ab 1.7.0, Dienst ``verbund_korrektur`` (Vertrag in docs/verbund.md des peBs Assistenten): stand, weg (Bon zählt
+    nicht mit), zurueck → (Antwort, geändert)."""
+    bezuege = [f"{a}:{w}" for a, w in (("dokument", d.get("dokument")), ("paperless", d.get("paperless_id"))) if w]
+    eigene = {t["id"]: t for t in verbund_suchen(bons, bezuege, karte)}
+    je_id = {b["id"]: b for b in bons}
+    aktion = str(d.get("aktion") or "stand")
+    if aktion == "stand":
+        return {"ok": True, "annehmen": "lesen", "lesen_hinweis": LESEN_HINWEIS, "posten": [
+            {"id": i, "treffer": i, "titel": t["titel"], "weg": bool(je_id[i].get("aus")),
+             "text": "zählt nicht mit" if je_id[i].get("aus") else "", "weg_text": "Kein Einkauf"}
+            for i, t in eigene.items()]}, False
+    bid = str(d.get("id") or "")
+    if bid not in eigene:
+        return {"ok": False, "fehler": "Diesen Kassenzettel gibt es nicht mehr."}, False
+    if aktion not in ("weg", "zurueck"):
+        return {"ok": False, "fehler": f"Unbekannte Aktion „{aktion}“."}, False
+    r = bon_aendern(sp, bid, {"aus": aktion == "weg"})
+    return r, bool(r.get("ok"))

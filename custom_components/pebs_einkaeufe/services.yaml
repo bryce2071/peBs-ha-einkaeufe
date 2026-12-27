@@ -174,3 +174,24 @@ verbund_suchen:
       example: '["dokument:d1a2b3c4"]'
       selector:
         object:
+
+verbund_korrektur:
+  fields:
+    aktion:
+      selector:
+        text:
+    dokument:
+      selector:
+        text:
+    paperless_id:
+      selector:
+        text:
+    id:
+      selector:
+        text:
+    wert:
+      selector:
+        text:
+    angaben:
+      selector:
+        object:

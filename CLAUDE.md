@@ -101,3 +101,9 @@
 
 - Jeder Knopf, der Zeilen nachlädt („Weitere zeigen“, „Alle … zeigen“), bekommt das Attribut `data-pebs-weiter` (bei
   Umschaltern nur zugeklappt). `PebsPosition` hält dann fest, was über dem Knopf steht; die neuen Zeilen wachsen nach unten.
+
+## Korrigieren aus dem peBs Assistenten (ab 1.7.0)
+
+- Dienst `verbund_korrektur` (Vertrag: `docs/verbund.md` im Repo peBs-Assistent, Punkt 9; `aktion` stand | weg | zurueck |
+  aendern | annehmen, `paperless_id`/`dokument`, `id`, `wert`). „Kein Einkauf“ zählt einen Kassenzettel hier nicht mehr mit. Code: `logik.korrektur`: Feld `aus` des Bons; `LESEN_HINWEIS` für Dokumente, die der Nutzer hierher gibt.
+  Die Karte des Assistenten zeigt die Knöpfe unter „Verarbeitet und weitergeleitet an“ – ändern sich Felder, dort mitziehen.

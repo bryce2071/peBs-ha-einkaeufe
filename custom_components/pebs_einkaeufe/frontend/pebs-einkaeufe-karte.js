@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.6.3";
+  const VERSION = "1.7.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -3980,6 +3980,7 @@
 
     _hilfeAllgemein() {
       return this._hilfe("allgemein", "Wichtig zu wissen", [
+        "<b>Im peBs Assistenten korrigieren</b> (neu in 1.7): Dort steht unter jedem Dokument „Verarbeitet und weitergeleitet an“. „Kein Einkauf“ zählt einen Kassenzettel hier nicht mehr mit. Rückgängig geht an derselben Stelle.",
         "<b>Dazu in anderen Integrationen (neu in 1.6):</b> Unter einem aufgeklappten Kassenzettel steht zugeklappt „Dazu in anderen Integrationen: …“, wenn die Zentrale im peBs Assistenten (ab 1.69) etwas dazu findet – über das Dokument, die Paperless-Kennung und die zugeordnete Buchung: die Zahlung und Hinweise in peBs Kontoauszüge, Garantien, Claude-Fragen und Aufgaben. Antippen zeigt alles, „Öffnen“ springt hin. Umgekehrt zeigen Buchungen und Dokumente dort den Kassenzettel von hier.",
         "<b>Claude antworten (neu in 1.5):</b> Hast du Claude über „Claude fragen“ zu einem Eintrag gefragt, steht unter der letzten Antwort <b>Antworten</b>. Das Feld öffnet sich genau dort; deine Antwort geht als weitere Frage zum selben Eintrag, und Claude sieht dazu seine Antwort davor.",
         "Hier steht jeder <b>Kassenzettel bis zum einzelnen Artikel</b>: was du wo gekauft hast, in welcher Kategorie, für wen – und wie sich die Preise entwickeln.",

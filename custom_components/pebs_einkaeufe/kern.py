@@ -328,6 +328,11 @@ class Kern:
         if name == "verbund_suchen":  # peBs-Verbund (ab 1.6.0), nur lesen
             return {"ok": True, "name": VERBUND_NAME, "karte": KARTE_TYP,
                     "treffer": logik.verbund_suchen(self.bons, d.get("bezuege"), KARTE_TYP)}
+        if name == "verbund_korrektur":  # ab 1.7.0: im peBs Assistenten zurücknehmen bzw. wieder zählen
+            erg, geaendert = logik.korrektur(self.sp, self.bons, d, KARTE_TYP)
+            if geaendert:
+                await self._nach_aenderung()
+            return {"name": VERBUND_NAME, **erg}
         if name == "kategorien":
             return {"ok": True, **logik.kategorien_fuer_claude(self.sp, self.konto_namen)}
         if name == "bons":

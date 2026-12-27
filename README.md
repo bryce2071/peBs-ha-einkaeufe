@@ -134,6 +134,7 @@ tab: uebersicht      # optional: uebersicht, bons, produkte, vergleich, kategori
 | Dienst | Zweck |
 |---|---|
 | `daten` | alles für die Karte (nur Antwort): Bons (Positionen der letzten 3 Monate, ältere mit `ids`), Statistik, Kategorien mit Kategorie im Konto, Haushalt, offene Entscheidungen, Aufträge „Werte lesen“; `produkt` = ganzer Preisverlauf eines Produkts, `nur_bons` mit `ids` = nur diese Bons |
+| `verbund_korrektur` | ab 1.7.0: Dokument aus dem peBs Assistenten heraus zurücknehmen, ändern oder wieder zählen |
 | `aktualisieren` | Kassenzettel, Aufträge und Buchungen jetzt neu lesen |
 | `kategorien` | Kategorien und passende Kategorien im Konto für Claude (nur Antwort; holt der Assistent) |
 | `bons` | Bons für peBs Kontoauszüge (nur Antwort; `ab` = Datum) – je Bon `id`, `haendler`, `woerter`, `datum`, `summe`, `karte`, `bar`, `gutschein`, `aufteilung`, `anzahl`, `artikel`, `dok`, `paperless_id`, `stimmt` |
