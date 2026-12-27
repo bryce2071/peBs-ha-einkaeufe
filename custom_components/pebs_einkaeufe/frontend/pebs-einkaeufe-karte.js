@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.9.0";
+  const VERSION = "1.10.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -2454,6 +2454,7 @@
             kontext: PebsWeitergeben.kuerzen([e.titel, e.text].filter(Boolean).join("\n\n"), 4000), text, wann,
             ...(stunden ? { stunden: Number(stunden) } : {}), pfad: `${window.location.pathname}${window.location.search}`.slice(0, 300),
             ...(f.auf ? { antwort_auf: f.auf } : {}), ...(e.erledigen ? { erledigen: e.erledigen } : {}),
+            ...(PebsWeitergeben.reiterVon(karte) ? { reiter: PebsWeitergeben.reiterVon(karte) } : {}),
           },
         });
         const a = (r && r.response) || {};
@@ -2467,6 +2468,77 @@
       } finally {
         el.disabled = false;
       }
+    }
+
+    // ---- Fragen an Claude zählen (orange Zahl am Eintrag, am Bereich und am Reiter)
+
+    static reiterVon(karte) {
+      try {
+        const r = karte && typeof karte.pebsReiter === "function" ? karte.pebsReiter() : "";
+        const t = String(r || "").trim();
+        return /^[^\s<>"'`\\/?#&]{1,40}$/.test(t) ? t : "";
+      } catch (x) {
+        return "";
+      }
+    }
+
+    static claudeWerte(karte) {
+      const h = karte && karte._hass;
+      const st = h && h.states && h.states[PebsWeitergeben.CLAUDE_SENSOR];
+      return (st && st.attributes) || {};
+    }
+
+    static claudeOffen(karte, ...eintraege) {
+      const s = PebsWeitergeben.claudeWerte(karte).claude_schluessel;
+      if (!s || typeof s !== "object") return 0;
+      return eintraege.flat(4).filter(Boolean).reduce((n, e) => {
+        const k = typeof e === "string" ? e : PebsWeitergeben.schluessel(e);
+        return n + (Number(s[k]) || 0);
+      }, 0);
+    }
+
+    static claudeAnzahl(karte, quelle, ...ids) {
+      return PebsWeitergeben.claudeOffen(karte, ids.flat(4).filter((id) => id !== undefined && id !== null && id !== "").map((id) => ({ id: String(id), quelle })));
+    }
+
+    static claudeJeReiter(karte, quelle, reiter = [], rest = reiter[0]) {
+      const r = PebsWeitergeben.claudeWerte(karte).claude_reiter;
+      const q = r && typeof r === "object" && r[quelle] && typeof r[quelle] === "object" ? r[quelle] : {};
+      const aus = {};
+      reiter.forEach((x) => { aus[x] = 0; });
+      Object.entries(q).forEach(([x, n]) => {
+        const ziel = Object.prototype.hasOwnProperty.call(aus, x) ? x : rest;
+        if (ziel !== undefined) aus[ziel] = (aus[ziel] || 0) + (Number(n) || 0);
+      });
+      return aus;
+    }
+
+    static claudeReiter(karte, quelle, reiter) {
+      const r = PebsWeitergeben.claudeWerte(karte).claude_reiter;
+      const q = r && typeof r === "object" ? r[quelle] : null;
+      if (!q || typeof q !== "object") return 0;
+      if (reiter === undefined || reiter === null) return Object.values(q).reduce((n, x) => n + (Number(x) || 0), 0);
+      return Number(q[String(reiter)]) || 0;
+    }
+
+    static claudeZahl(karte, n, opt = {}) {
+      const z = Number(n) || 0;
+      if (z <= 0) return "";
+      if (karte) PebsWeitergeben.binden(karte);
+      const titel = opt.titel || `${z === 1 ? "1 Frage" : `${z} Fragen`} an Claude – offen oder die Antwort noch nicht gesehen`;
+      return `<span class="pebs-claude-zahl" title="${PebsWeitergeben.esc(titel)}"><ha-icon icon="mdi:chat-question-outline"></ha-icon>${z > 99 ? "99+" : z}</span>`;
+    }
+
+    static claudeNeu(karte, hass) {
+      const st = hass && hass.states && hass.states[PebsWeitergeben.CLAUDE_SENSOR];
+      if (!karte || karte.__pebsClaudeObj === st) return false;
+      karte.__pebsClaudeObj = st;
+      const a = (st && st.attributes) || {};
+      const stand = JSON.stringify([a.claude_schluessel || null, a.claude_reiter || null]);
+      const erst = karte.__pebsClaudeStand === undefined;
+      if (karte.__pebsClaudeStand === stand) return false;
+      karte.__pebsClaudeStand = stand;
+      return !erst;
     }
 
     static zeitText(iso) {
@@ -2604,7 +2676,12 @@
   PebsWeitergeben.fragenCache = new Map(); // Herkunft → { zeit, liste, darf, sofort, naechster, laedt, karten, uhr }
   PebsWeitergeben.hinweise = new Map(); // Schlüssel → Hinweis nach dem Senden
   PebsWeitergeben.neuGezeigt = new Set(); // Antworten, die beim Zeigen neu waren (bleiben bis zum Neuladen markiert)
-  PebsWeitergeben.STIL = `.pebs-wg { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:8px 0 2px; }
+  PebsWeitergeben.CLAUDE_SENSOR = "sensor.pebs_assistent_in_arbeit"; // Zahlen der Fragen an Claude (Assistent ab 1.97.0)
+  PebsWeitergeben.STIL = `.pebs-claude-zahl { display:inline-flex; align-items:center; justify-content:center; gap:2px; box-sizing:border-box;
+      min-width:20px; height:20px; padding:0 6px 0 4px; margin-inline-start:6px; border-radius:10px; font-size:12px; font-weight:600; line-height:1;
+      letter-spacing:0; vertical-align:middle; flex:none; white-space:nowrap; background:var(--accent-color, #ff9800); color:var(--text-accent-color, #fff); }
+    .pebs-claude-zahl ha-icon { --mdc-icon-size:13px; width:13px; height:13px; display:inline-flex; flex:none; margin:0; color:inherit; }
+    .pebs-wg { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:8px 0 2px; }
     .pebs-wg .pebs-wg-knopf.pebs-wg-knopf { all:unset; box-sizing:border-box; display:inline-flex; align-items:center; gap:5px; min-height:30px;
       padding:4px 12px; margin:0; border-radius:16px; border:1px solid var(--divider-color, #ddd); font:inherit; font-size:.85rem; line-height:1.2;
       white-space:nowrap; color:var(--primary-color, #03a9f4); background:transparent; cursor:pointer; -webkit-user-select:none; user-select:none; }
@@ -2942,9 +3019,20 @@
       return { columns: "full", rows: "auto", min_columns: 6 };
     }
 
+    // ab 1.10.0: Reiter für die Fragen an Claude (Baustein „Weitergeben“ schickt ihn mit) und die orange Zahl je Eintrag –
+    // Schlüssel wie bei PebsWeitergeben.knoepfe; ältere Fragen ohne Reiter zählen bei „Übersicht“
+    pebsReiter() {
+      return this._tab;
+    }
+
+    _cz(...ids) {
+      return PebsWeitergeben.claudeZahl(this, PebsWeitergeben.claudeAnzahl(this, HERKUNFT, ...ids));
+    }
+
     set hass(h) {
       const erst = !this._hass;
       this._hass = h;
+      if (PebsWeitergeben.claudeNeu(this, h) && !erst && this._d) this._darstellen();
       const dunkel = !!h?.themes?.darkMode;
       if (dunkel !== this._dunkel) {
         this._dunkel = dunkel;
@@ -3333,7 +3421,7 @@
           <button class="rund" data-aktion="aktualisieren" data-pebs-ak="${st.laeuft ? "laeuft" : ""}" title="Kassenzettel, Aufträge und Buchungen jetzt neu lesen" aria-label="Aktualisieren"><ha-icon icon="mdi:refresh"></ha-icon></button>
           <button class="rund ${this._einst ? "an" : ""}" data-aktion="einst" title="Quellen und Einstellungen" aria-label="Einstellungen"><ha-icon icon="mdi:cog-outline"></ha-icon></button>
         </div>
-        <div class="tabs" role="tablist">${TABS.map(([t, name, icon]) => `<button role="tab" aria-selected="${this._tab === t}" class="${this._tab === t ? "an" : ""}" data-aktion="tab|${t}"><ha-icon icon="${icon}"></ha-icon>${name}${zahl[t] ? `<span class="zahl" title="${t === "bons" ? "Summe stimmt nicht oder doppelt" : "Kategorie unklar"}">${zahl[t]}</span>` : ""}</button>`).join("")}</div>
+        <div class="tabs" role="tablist">${((cz) => TABS.map(([t, name, icon]) => `<button role="tab" aria-selected="${this._tab === t}" class="${this._tab === t ? "an" : ""}" data-aktion="tab|${t}"><ha-icon icon="${icon}"></ha-icon>${name}${zahl[t] ? `<span class="zahl" title="${t === "bons" ? "Summe stimmt nicht oder doppelt" : "Kategorie unklar"}">${zahl[t]}</span>` : ""}${PebsWeitergeben.claudeZahl(this, cz[t])}</button>`).join(""))(PebsWeitergeben.claudeJeReiter(this, HERKUNFT, TABS.map((x) => x[0]), "uebersicht"))}</div>
         <div class="meldung" style="display:none"></div>
         <div class="inhalt">${inhalt}</div>
         <div class="tip"></div>
@@ -3551,7 +3639,7 @@
       if (b.person) marken.push(`<span class="marke"><ha-icon icon="mdi:account-outline"></ha-icon>${esc(b.person)}</span>`);
       const kat = this._bonKat ? b.kategorien?.[this._bonKat] : null;
       return `<div class="eintrag ${this._markiert === `b:${b.id}` ? "markiert" : ""}" data-anker="b:${esc(b.id)}"><div class="zeile klickbar ${b.aus ? "aus" : ""}" data-aktion="bon|${esc(b.id)}" role="button" aria-expanded="${offen}">
-        <div class="n"><ha-icon icon="mdi:receipt-text-outline"></ha-icon>${esc(b.haendler || "Unbekannter Laden")}${b.filiale ? `<span class="klein"> · ${esc(b.filiale)}</span>` : ""}</div>
+        <div class="n"><ha-icon icon="mdi:receipt-text-outline"></ha-icon>${esc(b.haendler || "Unbekannter Laden")}${this._cz(`einkauf:bon:${b.id}`)}${b.filiale ? `<span class="klein"> · ${esc(b.filiale)}</span>` : ""}</div>
         <div class="b">${eur(b.summe)}${ok(kat) ? `<small>davon ${eur(kat)}</small>` : ""}</div>
         <div class="u">${esc(datum(b.datum))}${b.uhrzeit ? ` ${esc(b.uhrzeit)}` : ""} · ${b.anzahl} Artikel ${marken.join(" ")}</div>
       </div>${offen ? `<div class="det">${this._bonDetailHtml(b)}</div>` : ""}</div>`;
@@ -3791,7 +3879,7 @@
         ? `<small class="${p.aenderung > 0 ? "plus" : "minus"}">${pct(p.aenderung)} zum Kauf davor</small>`
         : p.anzahl > 1 ? `<small>wie zuvor</small>` : `<small>${kaeufe(p.anzahl)}</small>`;
       return `<div class="eintrag ${this._markiert === `pr:${p.id}` ? "markiert" : ""}" data-anker="pr:${esc(p.id)}"><div class="zeile klickbar" data-aktion="produkt|${esc(p.id)}" role="button" aria-expanded="${offen}">
-        <div class="n"><ha-icon icon="${esc(kat.icon)}" style="color:${this._katFarbe(p.kategorie)}"></ha-icon>${esc(p.name)}${p.sorte && p.sorte !== p.name ? `<span class="klein"> · ${esc(p.sorte)}</span>` : ""}</div>
+        <div class="n"><ha-icon icon="${esc(kat.icon)}" style="color:${this._katFarbe(p.kategorie)}"></ha-icon>${esc(p.name)}${this._cz(`einkauf:produkt:${p.id}`)}${p.sorte && p.sorte !== p.name ? `<span class="klein"> · ${esc(p.sorte)}</span>` : ""}</div>
         <div class="b">${esc(ok(p.wert) ? wertText(p.wert, p.einheit) : "–")}${aend}</div>
         <div class="u">${kaeufe(p.anzahl)} · zuletzt ${esc(datumK(p.letzter))} bei ${esc(p.laden)} · 12 Monate ${eur(p.summe_12m)}${p.kategorie === "sonstiges" && !p.kategorie_hand ? ` <span class="marke orange">Kategorie unklar</span>` : ""}</div>
       </div>${offen ? `<div class="det">${this._produktDetailHtml(p)}</div>` : ""}</div>`;
@@ -4018,6 +4106,7 @@
 
     _hilfeAllgemein() {
       return this._hilfe("allgemein", "Wichtig zu wissen", [
+        "<b>Fragen an Claude als orange Zahl (neu in 1.10):</b> Hast du über „Claude fragen“ etwas gefragt, steht eine orange Zahl mit Sprechblase am Kassenzettel bzw. Produkt und am Reiter, an dem du gefragt hast – genauso links im Menü und oben am Tab. Sie zählt vom Absenden, bis du die Antwort gesehen hast (Eintrag aufklappen). Grau ist sie, wenn „Fragen an Claude“ im Balken über der Karte nicht mitzählt.",
         "<b>Zuletzt aktualisiert (neu in 1.9):</b> Beim ⟳ steht immer mit Datum und Uhrzeit, wann die Daten zuletzt geholt wurden. Drückst du darauf, dreht es sich, bis es fertig ist – danach steht dort die neue Zeit.",
         "<b>Im peBs Assistenten korrigieren</b> (neu in 1.7): Dort steht unter jedem Dokument „Verarbeitet und weitergeleitet an“. „Kein Einkauf“ zählt einen Kassenzettel hier nicht mehr mit. Rückgängig geht an derselben Stelle.",
         "<b>Dazu in anderen Integrationen (neu in 1.6):</b> Unter einem aufgeklappten Kassenzettel steht zugeklappt „Dazu in anderen Integrationen: …“, wenn die Zentrale im peBs Assistenten (ab 1.69) etwas dazu findet – über das Dokument, die Paperless-Kennung und die zugeordnete Buchung: die Zahlung und Hinweise in peBs Kontoauszüge, Garantien, Claude-Fragen und Aufgaben. Antippen zeigt alles, „Öffnen“ springt hin. Umgekehrt zeigen Buchungen und Dokumente dort den Kassenzettel von hier.",
