@@ -105,7 +105,7 @@
 
 ## Korrigieren aus dem peBs Assistenten (ab 1.7.0)
 
-- Dienst `verbund_korrektur` (Vertrag: `docs/verbund.md` im Repo peBs-Assistent, Punkt 9; `aktion` stand | weg | zurueck |
+- Dienst `verbund_korrektur` (Vertrag: `docs/verbund.md` im Repo peBs-ha-assistent, Punkt 9; `aktion` stand | weg | zurueck |
   aendern | annehmen, `paperless_id`/`dokument`, `id`, `wert`). „Kein Einkauf“ zählt einen Kassenzettel hier nicht mehr mit. Code: `logik.korrektur`: Feld `aus` des Bons; `LESEN_HINWEIS` für Dokumente, die der Nutzer hierher gibt.
   Die Karte des Assistenten zeigt die Knöpfe unter „Verarbeitet und weitergeleitet an“ – ändern sich Felder, dort mitziehen.
 
@@ -118,14 +118,14 @@
     (nebeneinander, am Handy untereinander). Nur dann eine Aufgabe.
   - Anderes Datum, anderer Betrag, andere Nummer oder eine andere Person im Haushalt: kein Doppel, keine Frage.
 - Dokumente (Paperless, Synology Drive) prüft und löscht nur peBs Assistent; hier geht es um die eigenen Einträge.
-  Vorbild: Repo peBs-Assistent, `dubletten_logik.py`, `dubletten.py`, in der Karte `_dublettenHtml` und
+  Vorbild: Repo peBs-ha-assistent, `dubletten_logik.py`, `dubletten.py`, in der Karte `_dublettenHtml` und
   `_dubletteFrageHtml` (dort in der CLAUDE.md: „Dubletten ab“).
 - Umgesetzt ab 1.8.0: `logik.sicher_doppelt` (gleiche Minute und 80 % gleiche Preise, sonst alle Preise gleich und
   mindestens `SICHER_PREISE` verschiedene; nie bei zwei Buchungen, zwei Personen oder mehr als `SICHER_MINUTEN`
   Abstand), `dubletten_aussortieren` (nach jedem Lesen in `kern.aktualisieren`; `hand[id]`: aus, doppelt_von,
   doppelt_auto = Zeit), `dubletten_meldungen`/`dublette_antwort` (Feld `meldungen` von `assistent_offen`, Gruppe
   „meldung“). „Wieder mitzählen“ nach dem Aussortieren von selbst merkt das Paar als `verschieden`. Unsicheres bleibt in `doppelte_finden` mit Feld
-  `paar`; in der Karte `_doppeltPaarHtml`. Vertrag: `docs/verbund.md` im Repo peBs-Assistent, „Dubletten“.
+  `paar`; in der Karte `_doppeltPaarHtml`. Vertrag: `docs/verbund.md` im Repo peBs-ha-assistent, „Dubletten“.
 
 ## Aktualisieren-Knopf und „Zuletzt aktualisiert“ (feste Regel für alle peBs-Karten, 27.12.2026)
 
