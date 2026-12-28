@@ -300,6 +300,16 @@
           "description": "Document details."
         }
       }
+    },
+    "bon_stand": {
+      "name": "Receipt status",
+      "description": "Whether receipts have arrived, which lines were unreadable and whether the total matches (response only).",
+      "fields": {
+        "paperless_ids": {
+          "name": "Paperless IDs",
+          "description": "List of document IDs in Paperless."
+        }
+      }
     }
   }
 }

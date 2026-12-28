@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "pebs_einkaeufe"
 NAME: Final = "peBs Einkäufe"
-VERSION: Final = "1.10.4"
+VERSION: Final = "1.11.0"
 
 SPEICHER_SCHLUESSEL: Final = DOMAIN
 SPEICHER_VERSION: Final = 1
@@ -47,6 +47,8 @@ DIENST_BON: Final = "bon"
 DIENST_KONTO: Final = "konto_zuordnung"
 DIENST_NACHLESEN: Final = "nachlesen"
 DIENST_NACHHOLEN: Final = "nachholen"
+SELBST_LESEN_H: Final = 36  # ab 1.11.0: so lange auf die Antwort eines eigenen Auftrags „neu lesen“ warten
+DIENST_BON_STAND: Final = "bon_stand"  # ab 1.11.0: angekommen, gelesen, Summe? (Paperless-Ordnung)
 DIENST_ASSISTENT_OFFEN: Final = "assistent_offen"
 DIENST_ASSISTENT_ENTSCHEIDEN: Final = "assistent_entscheiden"
 # peBs-Verbund (ab 1.6.0): Zentrale im peBs Assistenten (docs/verbund.md dort) – Kassenzettel zu Bezügen anderer
@@ -57,9 +59,9 @@ VERBUND_NAME: Final = "peBs Einkäufe"
 DIENSTE: Final = (DIENST_DATEN, DIENST_AKTUALISIEREN, DIENST_KATEGORIEN, DIENST_BONS, DIENST_PERSONEN, DIENST_POSITION,
                   DIENST_PRODUKT, DIENST_BON, DIENST_DOPPELT, DIENST_KONTO, DIENST_NACHLESEN, DIENST_NACHHOLEN,
                   DIENST_ASSISTENT_OFFEN, DIENST_ASSISTENT_ENTSCHEIDEN, DIENST_VERBUND_SUCHEN,
-                  DIENST_VERBUND_KORREKTUR)
+                  DIENST_VERBUND_KORREKTUR, DIENST_BON_STAND)
 NUR_ANTWORT: Final = (DIENST_DATEN, DIENST_KATEGORIEN, DIENST_BONS, DIENST_PERSONEN, DIENST_ASSISTENT_OFFEN,
-                      DIENST_VERBUND_SUCHEN)
+                      DIENST_VERBUND_SUCHEN, DIENST_BON_STAND)
 
 # Kategorien der Positionen. Kennungen nie ändern (stehen in Produkten, Korrekturen und bei Claude); neue hinten vor
 # „sonstiges“ anfügen. bereich: lebensmittel | haushalt | sonstiges (Gruppen in der Karte). konto: Kategorie in peBs

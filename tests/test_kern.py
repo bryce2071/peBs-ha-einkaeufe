@@ -98,6 +98,7 @@ def test_neu_lesen_und_nachholen():
         welt.dokumente[0]["einkauf"] = roh
         kern = _kern(welt)
         await kern.async_laden()
+        kern.sp["lesen"]["d1"] = {"status": "gescheitert"}  # von selbst hat es nicht geklappt
         await kern.aktualisieren("test")
         offen = await kern.async_dienst("assistent_offen", {})
         summe = next(g for g in offen["gruppen"] if g["key"] == "summe")
@@ -209,13 +210,14 @@ def test_unlesbare_zeile_benennen():
                                "stand": "2026-12-16T10:00:00+01:00", "person": ""})
         kern = _kern(welt)
         await kern.async_laden()
+        kern.sp["lesen"]["d7"] = {"status": "beantwortet"}  # die Bilder hat Claude schon nachgelesen
         await kern.aktualisieren("test")
         offen = await kern.async_dienst("assistent_offen", {})
         kat = next(g for g in offen["gruppen"] if g["key"] == "kategorie")
         assert "Dokument anzeigen" in kat["text"]
         e = next(x for x in kat["eintraege"] if x["id"].startswith("prod:d7:"))
         assert e["paperless_id"] == 107 and e["dokument"] == "d7"
-        assert [f["key"] for f in e["felder"]] == ["name", "kategorie"]
+        assert [f["key"] for f in e["felder"]] == ["name", "menge", "einzelpreis", "kategorie"]
         erg = await kern.async_dienst("assistent_entscheiden", {"gruppe": "kategorie", "id": e["id"],
                                                                 "aktion": "kategorie",
                                                                 "werte": {"kategorie": "obst_gemuese",
@@ -246,6 +248,7 @@ def test_zeile_ohne_namen_zuzaehlen_und_neu_lesen():
                                "stand": "2026-12-16T10:00:00+01:00", "person": ""})
         kern = _kern(welt)
         await kern.async_laden()
+        kern.sp["lesen"]["d7"] = {"status": "beantwortet"}  # die Bilder hat Claude schon nachgelesen
         await kern.aktualisieren("test")
 
         async def eintrag():
@@ -339,5 +342,42 @@ def test_sichere_dublette_nur_meldung():
         await kern.aktualisieren("test")
         assert not next(b for b in kern.daten()["bons"] if b["id"] == "d9")["aus"]
         assert (await kern.async_dienst("assistent_offen", {}))["meldungen"] == []
+
+    asyncio.run(ablauf())
+
+
+def test_selbst_mit_bildern_nachlesen():
+    """Ab 1.11.0: Ein Bon mit nicht lesbaren Zeilen geht einmal von selbst an Claude; bis zur Antwort keine Frage. Kommt
+    keine, stehen die Zeilen nach SELBST_LESEN_H doch zum Eintragen da – mit Stückzahl und Einzelpreis."""
+    async def ablauf():
+        welt = Welt()
+        roh = {"haendler": "Laden Muster", "datum": "2026-12-15", "summe": 4.0,
+               "positionen": [{"text": "(nicht lesbar)", "name": "Nicht lesbar", "preis": 4.0, "kategorie": ""}]}
+        welt.dokumente.append({"id": "d7", "einkauf": roh, "paperless_id": 107, "titel": "Kassenzettel",
+                               "stand": "2026-12-16T10:00:00+01:00", "person": ""})
+        kern = _kern(welt)
+        await kern.async_laden()
+        await kern.aktualisieren("test")
+        await kern.aktualisieren("test")
+        assert [a["schluessel"] for a in welt.auftraege].count("d7") == 1
+
+        async def eintrag():
+            offen = await kern.async_dienst("assistent_offen", {})
+            kat = next(g for g in offen["gruppen"] if g["key"] == "kategorie")["eintraege"]
+            return next((x for x in kat if x["id"].startswith("prod:d7:")), None)
+
+        assert await eintrag() is None
+        st = await kern.async_dienst("bon_stand", {"paperless_ids": [107]})
+        assert st["bons"]["107"]["liest_neu"] and st["bons"]["107"]["unlesbar"]
+        kern.sp["lesen"]["d7"]["seit"] = "2026-01-01T00:00:00+01:00"
+        await kern.aktualisieren("test")
+        e = await eintrag()
+        assert e and [a["schluessel"] for a in welt.auftraege].count("d7") == 1
+        erg = await kern.async_dienst("assistent_entscheiden", {
+            "gruppe": "kategorie", "id": e["id"], "aktion": "kategorie",
+            "werte": {"kategorie": "haushalt", "name": "Kerze", "menge": 2, "einzelpreis": 2.0}})
+        assert erg["ok"] and "2 × 2,00 €" in erg["text"], erg
+        st = await kern.async_dienst("bon_stand", {"paperless_ids": [107]})
+        assert st["bons"]["107"]["unlesbar"] == [] and st["bons"]["107"]["stimmt"]
 
     asyncio.run(ablauf())

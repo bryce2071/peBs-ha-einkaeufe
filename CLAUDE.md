@@ -109,6 +109,15 @@
   aendern | annehmen, `paperless_id`/`dokument`, `id`, `wert`). „Kein Einkauf“ zählt einen Kassenzettel hier nicht mehr mit. Code: `logik.korrektur`: Feld `aus` des Bons; `LESEN_HINWEIS` für Dokumente, die der Nutzer hierher gibt.
   Die Karte des Assistenten zeigt die Knöpfe unter „Verarbeitet und weitergeleitet an“ – ändern sich Felder, dort mitziehen.
 
+## Nicht lesbare Zeilen (ab 1.11.0)
+
+- Wunsch des Nutzers (28.12.2026): welche Zeile, Bild daneben, Felder für Bezeichnung, Stückzahl, Einzelpreis, Kategorie.
+  `logik.unlesbar_eintrag` („Zeile N von M: nicht lesbar“, Feld `ausschnitt` für das Bild aus peBs Assistent ab 1.101.0),
+  `position_werte` (Stückzahl/Einzelpreis), `summe_pruefen` (Summe mit Handwerten).
+- Bevor der Nutzer gefragt wird, liest Claude den Bon einmal von selbst mit den Seitenbildern nach (`nachlesen_faellig`,
+  `kern._selbst_nachlesen`, höchstens einmal je Bon, nach `SELBST_LESEN_H` Stunden ohne Antwort wird gefragt).
+- Dienst `bon_stand` (`paperless_ids`) für die Paperless-Ordnung in peBs Strom & Wasser ab 1.33.0 – Felder dort mitziehen.
+
 ## Dubletten (Regel für alle peBs-Integrationen, festgelegt am 27.12.2026)
 
 - Wunsch des Nutzers: Vor jedem automatischen Anlegen oder Übernehmen prüfen, ob es das schon gibt.

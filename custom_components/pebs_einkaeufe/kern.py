@@ -30,6 +30,7 @@ from .const import (
     KONTO_STANDARD,
     NACHHOLEN_JE_LAUF,
     NACHLAUF_S,
+    SELBST_LESEN_H,
     NAME,
     SIGNAL_NEU,
     SPEICHER_SCHLUESSEL,
@@ -187,6 +188,8 @@ class Kern:
             # ab 1.8.0: sicher doppelte Kassenzettel von selbst aussortieren (nur Meldung, keine Frage)
             if logik.dubletten_aussortieren(self.sp, self.bons, dt_util.now().isoformat(timespec="seconds")):
                 await self._rechnen()
+            # ab 1.11.0: nicht Lesbares einmal von selbst mit den Bildern nachlesen lassen
+            await self._selbst_nachlesen()
             self._speichern()
             self.stand.update(zeit=dt_util.now().isoformat(timespec="seconds"), laeuft=False, fehler=fehler,
                               quellen=stand, grund=grund)
@@ -341,6 +344,8 @@ class Kern:
         if name == "bons":
             ab = logik.datum_iso(d.get("ab"))
             return {"ok": True, "version": VERSION, "bons": logik.bons_fuer_konto(self.bons, ab)}
+        if name == "bon_stand":  # ab 1.11.0 für die Paperless-Ordnung (peBs Strom & Wasser), nur lesen
+            return {"ok": True, "version": VERSION, "bons": logik.bon_stand(self.sp, self.bons, d.get("paperless_ids"))}
         if name == "personen":  # ab 1.1.0 für peBs Kostenaufstellung: Artikel je Person
             ab = logik.datum_iso(d.get("ab"))
             return {"ok": True, "version": VERSION, "bons": logik.personen_fuer_kosten(self.bons, ab)}
@@ -420,6 +425,32 @@ class Kern:
                     "Claude liest den Bon gleich neu."}
         return {"ok": False, "fehler": erg.get("fehler") or "Nicht beauftragt."}
 
+    async def _selbst_nachlesen(self) -> None:
+        """Ab 1.11.0: Kassenzettel mit nicht lesbaren Zeilen oder falscher Summe einmal von selbst mit den Bildern neu
+        lesen lassen – erst was Claude auch dann nicht lesen kann, wird eine Frage an dich."""
+        if not self.hass.services.has_service("pebs_assistent", "werte_lesen"):
+            return
+        jetzt = dt_util.now()
+        beauftragt = False
+        # Kam auf einen eigenen Auftrag so lange keine Antwort, die Zeilen nicht länger verstecken
+        for x in self.sp["lesen"].values():
+            if x.get("selbst") and x.get("status") in ("geplant", "faellig", "laeuft") and x.get("seit") and \
+                    str(x["seit"]) < (jetzt - timedelta(hours=SELBST_LESEN_H)).isoformat(timespec="seconds"):
+                x.update(status="gescheitert", fehler="Keine Antwort von Claude.")
+                beauftragt = True
+        for bid in logik.nachlesen_faellig(self.sp, self.bons):
+            bon = self.sp["bons"][bid]
+            erg = await quellen.lesen_beauftragen(
+                self.hass, bid, bon["paperless_id"], bon.get("titel") or
+                f"Kassenzettel {bon.get('haendler') or ''} {bon.get('datum') or ''}", logik.SELBST_LESEN_GRUND, True)
+            # auch ein Fehlschlag wird gemerkt: je Bon nur ein Versuch von selbst
+            self.sp["lesen"][bid] = {"auftrag": erg.get("auftrag"), "status": "geplant" if erg.get("ok") else "gescheitert",
+                                     "antwort": "", "fehler": "" if erg.get("ok") else str(erg.get("fehler") or ""),
+                                     "selbst": True, "seit": jetzt.isoformat(timespec="seconds")}
+            beauftragt = beauftragt or bool(erg.get("ok"))
+        if beauftragt:
+            await self._rechnen()
+
     async def _nachholen(self, sofort: bool = False) -> dict[str, Any]:
         """Ältere Kassenzettel aus Paperless von Claude lesen lassen (über den peBs Assistenten)."""
         bekannte = sorted({int(b["paperless_id"]) for b in self.sp["bons"].values() if b.get("paperless_id")}
@@ -459,9 +490,11 @@ class Kern:
                      "gilt für alle Käufe dieses Produkts – auch für die Aufteilung der Buchung in peBs Kontoauszüge. "
                      "„Als Sonstiges lassen“ nimmt den Eintrag aus der Liste, das Produkt bleibt unter Sonstiges.\n"
                      "Artikel ohne Namen (neu in 1.4): Hat Claude einen Betrag ohne Namen eingetragen – weil eine Zeile "
-                     "nicht zu lesen war oder weil Geld zur Summe fehlte –, entscheidest du einzeln. „Noch 1 × …“ "
+                     "nicht zu lesen war oder weil Geld zur Summe fehlte –, entscheidest du einzeln. Vorher liest Claude den Bon einmal von selbst mit den Bildern "
+                     "nach (neu in 1.11). „Noch 1 × …“ "
                      "zählt den Betrag zu einem Artikel des Bons mit genau diesem Stückpreis (meist eine übersehene "
-                     "Menge wie „2 x“). „Name und Kategorie …“ macht daraus einen eigenen Artikel; mit Namen wird es "
+                     "Menge wie „2 x“). „Zeile eintragen …“ macht daraus einen eigenen Artikel mit Bezeichnung, "
+                     "Stückzahl und Einzelpreis; mit Namen wird es "
                      "ein Produkt für den Preisvergleich. „Claude neu lesen lassen“ schickt den Kassenzettel mit den "
                      "Bildern noch einmal an Claude.\n"
                      "Zuzählen lässt sich rückgängig machen: in peBs Einkäufe den Bon aufklappen, den Artikel "
@@ -507,9 +540,16 @@ class Kern:
                     erg = logik.produkt_aendern(self.sp, kennung, {"kategorie": kat})
                 else:
                     bon_id, _, key = kennung.partition(":")
+                    # ab 1.11.0: Stückzahl und Einzelpreis zuerst (prüft, bevor etwas geändert wird)
+                    zahlen = logik.position_werte(self.sp, bon_id, key, werte.get("menge"), werte.get("einzelpreis")) \
+                        if "menge" in werte or "einzelpreis" in werte else {"ok": True, "text": ""}
+                    if not zahlen["ok"]:
+                        return zahlen
                     # ab 1.3.0: nicht lesbare Zeile – mit Namen wird daraus ein Produkt (nur diese Zeile)
                     erg = logik.position_benennen(self.sp, bon_id, key, name, kat) if name else \
                         logik.position_aendern(self.sp, bon_id, key, kategorie=kat)
+                    if erg.get("ok") and zahlen["text"]:
+                        erg["text"] = f"{erg.get('text') or 'Gespeichert.'} {zahlen['text']}"
             elif aktion == "so_lassen":
                 self.sp["entschieden"][kennung] = {"so": True, "zeit": dt_util.now().isoformat(timespec="seconds")}
                 erg = {"ok": True, "text": "Bleibt unter „Sonstiges“."}

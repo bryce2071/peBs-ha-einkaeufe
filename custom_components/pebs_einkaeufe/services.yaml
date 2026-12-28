@@ -195,3 +195,11 @@ verbund_korrektur:
     angaben:
       selector:
         object:
+
+bon_stand:
+  fields:
+    paperless_ids:
+      required: true
+      example: "[12, 34]"
+      selector:
+        object:

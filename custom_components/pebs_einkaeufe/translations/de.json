@@ -300,6 +300,16 @@
           "description": "Angaben aus dem Dokument."
         }
       }
+    },
+    "bon_stand": {
+      "name": "Stand von Kassenzetteln",
+      "description": "Ob Kassenzettel angekommen sind, welche Zeilen nicht lesbar waren und ob die Summe stimmt – für die Paperless-Ordnung (nur Antwort).",
+      "fields": {
+        "paperless_ids": {
+          "name": "Paperless-Kennungen",
+          "description": "Liste der Kennungen in Paperless."
+        }
+      }
     }
   }
 }

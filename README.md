@@ -98,7 +98,7 @@ Ab 1.4.0 heißen sie **Artikel ohne Namen**: Claude trägt so einen Betrag auch 
   höchstens zwei Knöpfe; zuerst, was Claudes Notiz nennt): Die Zeile geht im Artikel auf, Betrag und Stückzahl zählen
   dort. Gespeichert in `hand[bon]["dazu"]`, der gelesene Bon bleibt unverändert; in der Karte steht am Artikel
   „inkl. … × von dir zugezählt“ mit „Wieder trennen“ (Dienst `position` mit `dazu`, leer = trennen).
-- **„Name und Kategorie …“** – Felder für einen eigenen Artikel (wie bisher).
+- **„Zeile eintragen …“** (ab 1.11.0, vorher „Name und Kategorie …“) – Bezeichnung, Stückzahl, Einzelpreis und Kategorie; mit peBs Assistent ab 1.101.0 steht das Bild der Zeile daneben. Vorher liest Claude den Bon einmal von selbst mit den Bildern nach.
 - **„Claude neu lesen lassen“** – mit den Seitenbildern, mit eigenem Hinweis an Claude (Mengen beachten, keine Zeile
   erfinden); bis die Antwort da ist, wartet der Eintrag.
 - **„Als Sonstiges lassen“** – bleibt ohne Namen unter Sonstiges.

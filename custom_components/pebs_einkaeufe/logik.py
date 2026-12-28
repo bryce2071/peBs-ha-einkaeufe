@@ -295,9 +295,10 @@ def bon_sauber(roh: Any) -> tuple[dict[str, Any] | None, list[str]]:
     return bon, hinweise
 
 
-def summe_pruefen(bon: dict[str, Any]) -> dict[str, Any]:
-    """Stimmt die Summe der Positionen mit dem Bon überein?"""
-    s = r2(sum(p["preis"] for p in bon.get("positionen") or []))
+def summe_pruefen(bon: dict[str, Any], hand: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Stimmt die Summe der Positionen mit dem Bon überein? hand: von dir eingetragene Zeilen (ab 1.11.0)."""
+    positionen = bon.get("positionen") or []
+    s = r2(sum(p["preis"] for p in (mit_hand(positionen, hand) if hand else positionen)))
     diff = r2((bon.get("summe") or 0) - s)
     return {"positionen": s, "differenz": diff, "stimmt": abs(diff) <= SUMME_TOLERANZ}
 
@@ -339,10 +340,27 @@ def zuordnung_schluessel(haendler_key: str, text: Any) -> str:
 _UNLESBAR = re.compile(r"nicht (?:lesbar|erkennbar|entzifferbar)|unlesbar|unleserlich")
 
 
+SELBST_LESEN_GRUND = (
+    "Beim ersten Lesen waren Zeilen nicht lesbar oder die Summe passte nicht. Lies jede Zeile mit den Bildern nach "
+    "(Bezeichnung, Stückzahl, Einzelpreis) und achte auf Mengen („2 x“). Trag „(nicht lesbar)“ nur für eine Zeile ein, "
+    "die auf dem Bon steht und auch im Bild nicht zu lesen ist – mit ihrem Betrag und an ihrer Stelle in der Reihenfolge.")
+
+
 def unlesbar(p: dict[str, Any]) -> bool:
     """Ab 1.3.0: Platzhalter für eine nicht lesbare Bonzeile? Solche Zeilen bekommen kein gemeinsames Produkt und keine
     gelernte Zuordnung – jede ist ein anderer Artikel. Was es war, sagst du im Assistenten (Name und Kategorie)."""
     return bool(_UNLESBAR.search(norm(p.get("text"))) or _UNLESBAR.search(norm(p.get("name"))))
+
+
+def mit_hand(positionen: list[dict[str, Any]], hand: dict[str, Any] | None) -> list[dict[str, Any]]:
+    """Ab 1.11.0: Positionen mit der Stückzahl und dem Betrag, die du an einer nicht lesbaren Zeile eingetragen hast.
+    Der gespeicherte Bon bleibt, wie Claude ihn gelesen hat."""
+    aus = []
+    for key, p in zip(positions_schluessel(positionen), positionen, strict=False):
+        h = (hand or {}).get(key) or {}
+        werte = {k: h[k] for k in ("menge", "preis") if isinstance(h.get(k), (int, float))}
+        aus.append({**p, **werte} if werte else p)
+    return aus
 
 
 def dazu_stueck(a: dict[str, Any] | None, z: dict[str, Any] | None) -> int:
@@ -542,7 +560,7 @@ def bon_aufbereiten(bon_id: str, sp: dict[str, Any], *, konto_namen: list[str] |
     keys = positions_schluessel(bon["positionen"])
     # ab 1.4.0: Zeilen ohne Namen, die du einem Artikel zugezählt hast, gehen in ihm auf (Betrag und Stückzahl)
     weg, zusatz = _dazu_aufloesen(bon["positionen"], keys, hand_bon.get("dazu"))
-    for key, p in zip(keys, bon["positionen"], strict=False):
+    for key, p in zip(keys, mit_hand(bon["positionen"], hand), strict=False):
         if key in weg:
             continue
         h = hand.get(key) or {}
@@ -631,7 +649,7 @@ def bon_aufbereiten(bon_id: str, sp: dict[str, Any], *, konto_namen: list[str] |
             gp = grundpreis(q["netto"], q["menge"], q["einheit"], q.get("inhalt"), q.get("inhalt_einheit") or "")
             if gp is not None and gp[0] > 0:
                 q["grundpreis"], q["grund_einheit"] = round(gp[0], 4), gp[1]
-    pruefung = summe_pruefen(bon)
+    pruefung = summe_pruefen(bon, hand)
     summe = bon["summe"]
     # Aufteilung auf Kategorien im Konto (Rest: Positionen, die nicht lesbar waren – bleibt in der Kategorie der
     # Buchung)
@@ -1000,6 +1018,22 @@ def _fundstelle(b: dict[str, Any], q: dict[str, Any]) -> str:
 _MWST = re.compile(r"(?<![\d.,])(7|19)\s*%")
 
 
+def _zeile_nr(b: dict[str, Any], q: dict[str, Any]) -> tuple[int, int]:
+    """Ab 1.11.0: die wievielte Zeile mit Preis auf dem Bon das ist (von oben gezählt) und wie viele es gibt."""
+    pos = b.get("positionen") or []
+    return next((n for n, x in enumerate(pos, start=1) if x.get("key") == q.get("key")), 0), len(pos)
+
+
+def _ausschnitt(b: dict[str, Any], q: dict[str, Any]) -> dict[str, Any]:
+    """Ab 1.11.0: damit der peBs Assistent (ab 1.101.0) genau diese Zeile als Bild zeigt – er sucht die Preise aller
+    Zeilen der Reihe nach im erkannten Text und schneidet die Zeile aus."""
+    nr, _ = _zeile_nr(b, q)
+    if not nr or not b.get("paperless_id"):
+        return {}
+    return {"ausschnitt": {"paperless_id": b["paperless_id"], "nr": nr,
+                           "preise": [x.get("preis") for x in b["positionen"]][:MAX_POSITIONEN]}}
+
+
 def _mwst_text(q: dict[str, Any]) -> str:
     """„7 %“ bzw. „19 %“ im Platzhalter-Text von Claude = Steuersatz der fehlenden Zeile (A/B im Steuerblock)."""
     m = _MWST.search(f"{q.get('text') or ''} {q.get('name') or ''}")
@@ -1021,14 +1055,16 @@ def unlesbar_eintrag(b: dict[str, Any], q: dict[str, Any], *, lesen_moeglich: bo
     was = (f"Claude hat {preis}{_mwst_text(q)} ohne Namen eingetragen. Entweder war eine Zeile auf dem Bon nicht zu "
            "lesen – oder beim Lesen fehlte Geld zur Summe, oft weil eine Menge wie „2 x“ übersehen wurde. Im zweiten "
            "Fall gibt es die Zeile auf dem Bon gar nicht.")
+    nr, von = _zeile_nr(b, q)
+    wo = f"Zeile {nr} von {von}" if nr else ""
     zeilen = [" ".join(x for x in (was, _fundstelle(b, q)) if x)]
     if b.get("hinweis"):
         zeilen.append(f"Claudes Notiz zum Bon: „{kurz(b['hinweis'], 300)}“")
     zeilen.append("Was die Knöpfe tun:")
     zeilen += [f"· „{_dazu_knopf(k)}“: Die {preis} gehören zu diesem Artikel – zusammen "
                f"{_stueck_text(k['menge'])} Stück für {euro(k['preis'])}." for k in kandidaten]
-    zeilen.append("· „Name und Kategorie …“: Felder öffnen sich – für einen eigenen Artikel, den du auf dem "
-                  "Kassenzettel lesen kannst.")
+    zeilen.append("· „Zeile eintragen …“: Felder für Bezeichnung, Stückzahl, Einzelpreis und Kategorie öffnen sich – "
+                  "für einen Artikel, den du auf dem Kassenzettel lesen kannst.")
     if neu_lesen:
         zeilen.append("· „Claude neu lesen lassen“: Claude liest den Kassenzettel beim nächsten Lauf mit den Bildern "
                       "noch einmal.")
@@ -1036,19 +1072,24 @@ def unlesbar_eintrag(b: dict[str, Any], q: dict[str, Any], *, lesen_moeglich: bo
                   "verschwindet.")
     aktionen = [{"key": f"dazu:{k['key']}", "name": _dazu_knopf(k), "icon": "mdi:plus-circle-outline",
                  "haupt": i == 0} for i, k in enumerate(kandidaten)]
-    aktionen.append({"key": "kategorie", "name": "Name und Kategorie …", "icon": "mdi:pencil-outline",
+    aktionen.append({"key": "kategorie", "name": "Zeile eintragen …", "icon": "mdi:pencil-outline",
                      "formular": True, "haupt": not kandidaten})
     if neu_lesen:
         aktionen.append({"key": "neu_lesen", "name": "Claude neu lesen lassen", "icon": "mdi:image-search-outline"})
     aktionen.append({"key": "so_lassen", "name": "Als Sonstiges lassen", "icon": "mdi:tag-outline"})
     return {
-        "id": f"prod:{b['id']}:{q['key']}", "datum": b["datum"], "titel": "Artikel ohne Namen",
-        "unter": f"{b['haendler']} · von Claude eingetragen als „{q['text']}“",
+        "id": f"prod:{b['id']}:{q['key']}", "datum": b["datum"], "titel": f"{wo}: nicht lesbar" if wo else "Artikel ohne Namen",
+        "unter": f"{b['haendler']} · {preis} · von Claude eingetragen als „{q['text']}“",
         "betrag": -r2(q.get("netto", q["preis"])),
         "hinweis": "\n".join(zeilen),
-        **_dok_felder(b),
-        "felder": [{"key": "name", "name": "Name (wie auf dem Kassenzettel)", "typ": "text", "wert": "",
-                    "hinweis": "leer lassen, wenn du ihn auch dort nicht lesen kannst – dann zählt nur die Kategorie"},
+        **_dok_felder(b), **_ausschnitt(b, q),
+        "felder": [{"key": "name", "name": "Bezeichnung (wie auf dem Kassenzettel)", "typ": "text", "wert": "",
+                    "hinweis": "leer lassen, wenn du sie auch dort nicht lesen kannst – dann zählt nur die Kategorie"},
+                   {"key": "menge", "name": "Stückzahl", "typ": "zahl", "schritt": 1,
+                    "wert": round(q.get("menge") or 1)},
+                   {"key": "einzelpreis", "name": "Einzelpreis", "typ": "zahl", "schritt": 0.01, "einheit": "€",
+                    "wert": r2(q["preis"] / (q.get("menge") or 1)),
+                    "hinweis": f"Stückzahl mal Einzelpreis = Betrag der Zeile (gelesen: {preis})"},
                    {"key": "kategorie", "name": "Kategorie", "typ": "auswahl", "pflicht": True, "wert": "",
                     "optionen": _kategorie_optionen(leer=True)}],
         "aktionen": aktionen,
@@ -1458,6 +1499,75 @@ def position_benennen(sp: dict[str, Any], bon_id: str, key: str, name: Any, kate
     h.pop("kategorie", None)
     return {"ok": True, "text": f"Neues Produkt „{name}“ ({kategorie_name(kategorie)}) – gilt auch für künftige Käufe "
                                 "mit diesem Namen."}
+
+
+def position_werte(sp: dict[str, Any], bon_id: str, key: str, menge: Any, einzelpreis: Any) -> dict[str, Any]:
+    """Ab 1.11.0: Stückzahl und Einzelpreis einer nicht lesbaren Zeile selbst eintragen (aus „Zu entscheiden“). Nur was
+    vom Gelesenen abweicht, wird gemerkt. Prüft vor dem Ändern – bei „ok: false“ bleibt alles, wie es ist."""
+    bon = sp["bons"].get(bon_id)
+    keys = positions_schluessel(bon["positionen"]) if bon else []
+    if key not in keys:
+        return {"ok": False, "fehler": "Diese Position gibt es nicht (mehr)."}
+    p = bon["positionen"][keys.index(key)]
+    n = zahl(menge) if menge not in (None, "") else p["menge"]
+    if n is None or not 0 < n <= 1000:
+        return {"ok": False, "fehler": "Stückzahl: bitte eine Zahl über 0."}
+    e = zahl(einzelpreis) if einzelpreis not in (None, "") else p["preis"] / n
+    if e is None or abs(e) > 100_000:
+        return {"ok": False, "fehler": "Einzelpreis: bitte einen Betrag eintippen."}
+    # nur die Stückzahl geändert: Der Betrag der Zeile bleibt (Einzelpreis = Betrag durch Stückzahl)
+    unveraendert = abs(r2(e) - r2(p["preis"] / (p["menge"] or 1))) < 0.005
+    preis = p["preis"] if unveraendert or abs(r2(n * e) - p["preis"]) <= 0.01 * n / 2 + 0.001 else r2(n * e)
+    werte = {**({"menge": round(n, 3)} if abs(n - p["menge"]) > 0.0005 else {}),
+             **({"preis": preis} if abs(preis - p["preis"]) >= 0.005 else {})}
+    alt = ((sp["hand"].get(bon_id) or {}).get("positionen") or {}).get(key) or {}
+    if werte or "menge" in alt or "preis" in alt:
+        h = sp["hand"].setdefault(bon_id, {}).setdefault("positionen", {}).setdefault(key, {})
+        h.pop("menge", None)
+        h.pop("preis", None)
+        h.update(werte)
+    text = f"{_stueck_text(n)} × {euro(r2(preis / n))} = {euro(preis)}."
+    pruefung = summe_pruefen(bon, (sp["hand"].get(bon_id) or {}).get("positionen"))
+    if "preis" in werte and not pruefung["stimmt"]:
+        text += f" Achtung: Die Zeilen ergeben jetzt {euro(pruefung['positionen'])}, auf dem Bon stehen {euro(bon['summe'])}."
+    return {"ok": True, "text": text}
+
+
+def unlesbare_offen(sp: dict[str, Any], b: dict[str, Any]) -> list[dict[str, Any]]:
+    """Ab 1.11.0: Zeilen eines Bons, die Claude nicht lesen konnte und zu denen du noch nichts gesagt hast."""
+    return [q for q in b.get("positionen") or [] if q.get("unlesbar") and not q.get("produkt")
+            and q.get("kategorie_von") != "hand" and not (sp["entschieden"].get(f"{b['id']}:{q['key']}") or {}).get("so")]
+
+
+def nachlesen_faellig(sp: dict[str, Any], bons: list[dict[str, Any]], maximal: int = 3) -> list[str]:
+    """Ab 1.11.0: Bons, die Claude von selbst noch einmal mit den Bildern lesen soll – nicht lesbare Zeilen oder die
+    Summe passt nicht. Je Bon nur einmal (danach steht er in „lesen“) und nie, wenn du schon etwas eingetragen hast."""
+    aus = []
+    for b in sorted(bons, key=lambda x: x.get("datum") or "", reverse=True):
+        if b["aus"] or not b.get("paperless_id") or b["id"] in sp["lesen"] or sp["hand"].get(b["id"]):
+            continue
+        if unlesbare_offen(sp, b) or not (b["pruefung"]["stimmt"] or b["summe_ok"]):
+            aus.append(b["id"])
+    return aus[:maximal]
+
+
+def bon_stand(sp: dict[str, Any], bons: list[dict[str, Any]], paperless_ids: Any) -> dict[str, dict[str, Any]]:
+    """Ab 1.11.0 für die Paperless-Ordnung (peBs Strom & Wasser): Ist der Kassenzettel angekommen, ist jede Zeile
+    gelesen, stimmt die Summe, liest Claude gerade neu? Je Paperless-Kennung – unbekannte fehlen."""
+    ids = {int(x) for x in paperless_ids or [] if str(x).isdigit()}
+    aus: dict[str, dict[str, Any]] = {}
+    for b in bons:
+        if b.get("paperless_id") not in ids:
+            continue
+        offen = unlesbare_offen(sp, b)
+        lesen = sp["lesen"].get(b["id"]) or {}
+        aus[str(b["paperless_id"])] = {
+            "bon": b["id"], "haendler": b["haendler"], "datum": b["datum"], "summe": b["summe"], "zeilen":
+            len(b["positionen"]), "unlesbar": [{"nr": _zeile_nr(b, q)[0], "preis": q["preis"]} for q in offen],
+            "stimmt": bool(b["pruefung"]["stimmt"] or b["summe_ok"]), "differenz": b["pruefung"]["differenz"],
+            "liest_neu": lesen.get("status") in ("geplant", "faellig", "laeuft"), "zaehlt": not b["aus"],
+            "buchung": bool(b.get("buchung"))}
+    return aus
 
 
 def _stueck_text(menge: Any) -> str:

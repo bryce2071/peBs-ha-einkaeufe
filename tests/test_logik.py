@@ -176,12 +176,15 @@ def test_unlesbare_zeilen_einzeln_mit_kassenzettel():
     assert not any(logik.unlesbar({"name": p["name"]}) for p in sp["produkte"].values())
     alle = logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT)
     e = logik.entscheidungen(sp, alle)
-    unl = [x for x in e["kategorie"] if x["titel"] == "Artikel ohne Namen"]
+    unl = [x for x in e["kategorie"] if "nicht lesbar" in x["titel"]]
     assert [x["id"].split(":")[1] for x in unl] == ["d6", "d5"]  # einzeln, neueste zuerst
     d5 = unl[1]
     assert d5["paperless_id"] == 105 and d5["dokument"] == "d5"
     assert "zwischen „MILBONA H-VOLLMILCH“ und „BANANE“" in d5["hinweis"] and "2,19 €" in d5["hinweis"]
-    assert [f["key"] for f in d5["felder"]] == ["name", "kategorie"]
+    assert [f["key"] for f in d5["felder"]] == ["name", "menge", "einzelpreis", "kategorie"]
+    # ab 1.11.0: welche Zeile es ist, und was der Assistent für ihr Bild braucht
+    assert d5["titel"] == "Zeile 2 von 3: nicht lesbar"
+    assert d5["ausschnitt"] == {"paperless_id": 105, "nr": 2, "preise": [1.78, 2.19, 0.99]}
     key5 = d5["id"].split(":", 2)[2]
     # benennen: neues Produkt mit deiner Kategorie, nur diese Zeile
     erg = logik.position_benennen(sp, "d5", key5, "Gurken", "obst_gemuese")
@@ -192,7 +195,7 @@ def test_unlesbare_zeilen_einzeln_mit_kassenzettel():
     # dieselbe Bonzeile auf dem anderen Bon bleibt offen – und wird mit demselben Namen dasselbe Produkt
     alle = logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT)
     assert [x["id"].split(":")[1] for x in logik.entscheidungen(sp, alle)["kategorie"]
-            if x["titel"] == "Artikel ohne Namen"] == ["d6"]
+            if "nicht lesbar" in x["titel"]] == ["d6"]
     key6 = next(q["key"] for q in _bon(sp, "d6")["positionen"] if q.get("unlesbar"))
     assert logik.position_benennen(sp, "d6", key6, "gurken", "haushalt")["ok"]
     q6 = next(q for q in _bon(sp, "d6")["positionen"] if q["key"] == key6)
@@ -235,17 +238,17 @@ def test_zeile_ohne_namen_einem_artikel_zuzaehlen():
     assert q["kandidaten"][0]["menge"] == 2 and q["kandidaten"][0]["preis"] == 1.98
     alle = logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT)
     e = next(x for x in logik.entscheidungen(sp, alle)["kategorie"] if x["id"] == f"prod:d8:{key}")
-    assert e["titel"] == "Artikel ohne Namen" and e["betrag"] == -0.99 and e["paperless_id"] == 108
+    assert e["titel"] == "Zeile 5 von 6: nicht lesbar" and e["betrag"] == -0.99 and e["paperless_id"] == 108
     assert "Mehrwertsteuer 7 %" in e["hinweis"] and "zweite Packung Fruchtgummi" in e["hinweis"]
     assert "· „Noch 1 × Fruchtgummi Muster“: Die 0,99 € gehören zu diesem Artikel – zusammen 2 Stück für 1,98 €." \
         in e["hinweis"].split("\n")
     assert [a["key"] for a in e["aktionen"]] == ["dazu:fruchtgummi#1", "dazu:kaugummi#1", "kategorie", "neu_lesen",
                                                  "so_lassen"]
     assert [a["name"] for a in e["aktionen"]][:3] == ["Noch 1 × Fruchtgummi Muster", "Noch 1 × Kaugummi",
-                                                      "Name und Kategorie …"]
+                                                      "Zeile eintragen …"]
     assert e["aktionen"][0]["haupt"] and not e["aktionen"][2].get("haupt")
-    assert [f["key"] for f in e["felder"]] == ["name", "kategorie"]
-    assert e["felder"][1]["optionen"][0] == {"wert": "", "name": "– bitte wählen –"} and e["felder"][1]["wert"] == ""
+    assert [f["key"] for f in e["felder"]] == ["name", "menge", "einzelpreis", "kategorie"]
+    assert e["felder"][3]["optionen"][0] == {"wert": "", "name": "– bitte wählen –"} and e["felder"][3]["wert"] == ""
     # ohne Werte lesen im Assistenten kein „neu lesen“
     e2 = next(x for x in logik.entscheidungen(sp, alle, lesen_moeglich=False)["kategorie"] if x["id"] == e["id"])
     assert "neu_lesen" not in [a["key"] for a in e2["aktionen"]] and "neu lesen" not in e2["hinweis"]
@@ -507,3 +510,49 @@ def test_unsichere_dubletten_werden_gefragt():
     assert logik.dubletten_aussortieren(sp, alle, "z") == []
     e = logik.entscheidungen(sp, alle)["doppelt"]
     assert len(e) == 1 and len(e[0]["paar"]) == 2 and e[0]["titel"].startswith("Ist das doppelt?")
+
+
+def _bon_unlesbar(sp):
+    roh = {"haendler": "Laden Muster", "datum": "2026-12-20", "summe": 7.0,
+           "positionen": [pos("(nicht lesbar)", 4.0, "", name="Nicht lesbar"), pos("KERZE", 3.0, "haushalt", name="Kerze")]}
+    logik.bon_uebernehmen(sp, "d9", roh, {"quelle": "assistent", "dok": "d9", "paperless_id": 109})
+    return next(q["key"] for q in _bon(sp, "d9")["positionen"] if q.get("unlesbar"))
+
+
+def test_zeile_mit_stueckzahl_und_einzelpreis_eintragen():
+    """Ab 1.11.0: Stückzahl und Einzelpreis von Hand – der gelesene Betrag bleibt, wenn er dazu passt; sonst gilt der
+    eingetragene, und die Meldung sagt, dass die Summe nicht mehr passt."""
+    sp = _sp()
+    key = _bon_unlesbar(sp)
+    q = lambda: next(x for x in _bon(sp, "d9")["positionen"] if x["key"] == key)  # noqa: E731
+    assert logik.position_werte(sp, "d9", key, 1, 4.0)["ok"] and "d9" not in sp["hand"]  # nichts geändert
+    # nur die Stückzahl geändert: Der Betrag der Zeile bleibt
+    assert "2 × 2,00 € = 4,00 €" in logik.position_werte(sp, "d9", key, 2, 4.0)["text"]
+    assert (q()["menge"], q()["preis"], q()["einzelpreis"]) == (2, 4.0, 2.0)
+    assert logik.position_werte(sp, "d9", key, 2, 2.0)["ok"] and q()["preis"] == 4.0
+    # anderer Betrag: gilt, mit Hinweis auf die Summe
+    erg = logik.position_werte(sp, "d9", key, 2, 2.5)
+    assert erg["ok"] and "Achtung" in erg["text"] and q()["preis"] == 5.0
+    assert not _bon(sp, "d9")["pruefung"]["stimmt"]
+    assert sp["bons"]["d9"]["positionen"][0]["preis"] == 4.0  # der gelesene Bon bleibt
+    for n, e in ((0, 1.0), ("x", 1.0), (1, "abc")):
+        assert not logik.position_werte(sp, "d9", key, n, e)["ok"]
+    assert q()["preis"] == 5.0
+    logik.position_werte(sp, "d9", key, 1, 4.0)  # zurück auf das Gelesene
+    assert q()["preis"] == 4.0 and _bon(sp, "d9")["pruefung"]["stimmt"]
+
+
+def test_selbst_nachlesen_und_stand():
+    sp = _sp()
+    key = _bon_unlesbar(sp)
+    alle = lambda: logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT)  # noqa: E731
+    assert "d9" in logik.nachlesen_faellig(sp, alle(), 99)
+    st = logik.bon_stand(sp, alle(), [109, "99999", "x"])
+    assert list(st) == ["109"] and st["109"]["unlesbar"] == [{"nr": 1, "preis": 4.0}] and st["109"]["zeilen"] == 2
+    assert st["109"]["stimmt"] and not st["109"]["liest_neu"]
+    sp["lesen"]["d9"] = {"status": "geplant"}
+    assert "d9" not in logik.nachlesen_faellig(sp, alle(), 99) and logik.bon_stand(sp, alle(), [109])["109"]["liest_neu"]
+    sp["lesen"].clear()
+    assert logik.position_benennen(sp, "d9", key, "Vase", "haushalt")["ok"]
+    assert "d9" not in logik.nachlesen_faellig(sp, alle(), 99)
+    assert logik.bon_stand(sp, alle(), [109])["109"]["unlesbar"] == []
