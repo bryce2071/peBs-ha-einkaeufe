@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.10.3";
+  const VERSION = "1.10.4";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -3591,6 +3591,7 @@
         "<b>Buchung</b>: peBs Kontoauszüge findet die Kartenzahlung zum Bon (gleicher Betrag, bis 7 Tage später) und teilt sie nach den Kategorien der Artikel auf. „Im Konto“ zeigt, wie. Bar Bezahltes hat keine Buchung – es zählt hier trotzdem mit.",
         "<b>Nicht mitzählen</b> nimmt einen Bon aus allen Auswertungen und aus der Aufteilung der Buchung (z. B. ein Bon, der doppelt gescannt wurde).",
         "<b>Doppelt?</b> (neu in 1.2): Haben zwei Kassenzettel denselben Laden, Tag und Betrag (bei Uhrzeit höchstens 15 Minuten auseinander), ist es wohl derselbe Einkauf – etwa Papierbon und eBon aus der App oder zweimal gescannt. Sie stehen unter „Doppelt?“ und im peBs Assistenten unter „Zu entscheiden“. Im aufgeklappten Bon wählst du: <b>diesen behalten</b> (die anderen zählen nicht mehr mit – auch nicht in der Aufteilung der Buchung und in der Kostenaufstellung) oder <b>verschiedene Einkäufe</b> (dann fragt keiner mehr). Bis dahin zählen alle.",
+        "<b>✕ zum Leeren:</b> Steht in einem Such- oder Eingabefeld etwas, zeigt es rechts ein ✕ – in Suchfeldern immer, in den anderen Feldern, während du darin schreibst (am Rechner auch beim Darüberfahren). Ein Tipp darauf leert das Feld; ein Suchfeld leert sich, ohne dass die Tastatur aufgeht. Strg+Z holt den Text gleich danach zurück. Datum und Uhrzeit haben kein ✕.",
       ])];
       teile.push(`<div class="leiste"><div class="suche"><input type="search" data-suche="bons" placeholder="Laden, Datum, Betrag, Artikel …" value="${esc(this._suche.bons)}" aria-label="Kassenzettel suchen"></div></div>
         <div class="leiste"><div class="chips">
