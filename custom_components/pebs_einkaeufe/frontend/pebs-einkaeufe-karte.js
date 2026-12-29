@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.14.1";
+  const VERSION = "1.15.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -3583,6 +3583,7 @@
         doppelt: alle.filter((b) => this._doppelt(b.id)).length,
       };
       const teile = [this._hilfe("bons", "So funktioniert's", [
+        "<b>Jede Zeile des Belegs an ihrem Platz (neu in 1.15):</b> Im Belegformular des peBs Assistenten hat jede Artikelzeile des Belegs ihre eigene Zeile, in der Reihenfolge des Belegs – auch wenn Claude dort nur den Text oder nur den Preis lesen konnte. Eingetragen ist nur, was in genau dieser Zeile zu lesen war; der Rest steht leer und orange da („Preis fehlt“, „Bezeichnung fehlt“). Ein Text wird nie mit dem Preis einer anderen Zeile verbunden. Eine Zeile ohne Preis zählt hier mit 0 €, bis du ihn im Formular einträgst – so lange bleibt der Beleg offen. Unter „Zu entscheiden“ steht das Formular zugeklappt da und nennt nur, was fehlt.",
         "<b>Belegformular (neu in 1.14):</b> Jeder Beleg ist ein Formular im <b>peBs Assistenten</b> – Belegdatum, Zahlungsvermerk, Absender, Gesamtsumme, MwSt., Netto, Brutto und jede Zeile mit Stück, Einzelpreis, Gesamtpreis, Bezeichnung und wohin sie in der Auswertung gehört (suchen durch Tippen, „neu anlegen“ für eine eigene Kategorie). Kann Claude alles zuordnen, ist der Beleg von selbst abgeschlossen. Sonst steht er dort unter „Zu tun“ › „Zu entscheiden“ › „Einkäufe: Beleg prüfen“ mit dem Foto daneben, bis nichts mehr offen ist. <b>„Beleg bearbeiten“</b> im aufgeklappten Bon springt dorthin – auch bei abgeschlossenen, ändern geht jederzeit. Was du im Formular speicherst, überschreibt Claude nicht mehr (außer du lässt neu lesen).",
         "<b>Tags in Paperless (neu in 1.14):</b> Erst nach dem Abschließen bekommt der Beleg in Paperless seine Tags – aus den Zuordnungen seiner Zeilen (Lotto → „Lotto“, Tanken → „Auto“ und „Tanken Benzin“, Lebensmittel → „Lebensmittel“ …) – und verlässt dort den Posteingang. Fehlende Tags legt der peBs Assistent an.",
         "Jeder Kassenzettel mit seinen Artikeln. <b>Antippen</b> klappt ihn auf; ein Tipp auf einen Artikel ändert <b>Kategorie</b> und <b>für wen</b> er war – auf Wunsch für alle Käufe dieses Produkts.",

@@ -151,6 +151,17 @@
   Zeile einen anderen Artikel – Text = Name; Zuordnungen von Hand je Zeile neu aufgebaut, weil die Schlüssel am Text
   hängen; eine gewählte Kategorie gilt am Produkt, wenn das noch „Sonstiges“ war), `zuruecksetzen`,
   `neu_lesen_erlauben`, `tags_regeln`/`tags_setzen`/`tags_fuer`, `meldungen`/`gemeldet`.
+- Jede Zeile an ihrem Platz (ab 1.15.0, mit peBs Assistent ab 1.109.0; feste Regel des Nutzers vom 29.12.2026): je
+  Artikelzeile des Belegs eine Formularzeile in der Reihenfolge des Belegs, eingetragen nur, was in genau dieser Zeile
+  zu lesen war. `logik.position_sauber` wirft deshalb keine Zeile mehr weg, der nur Preis oder Text fehlt: ohne Preis
+  `preis` 0 und `preis_fehlt: True`, ohne Text „(nicht lesbar)“. `beleg.offen` meldet dafür art „preis“ („Zeile N: Der
+  Preis war nicht zu lesen“), `formular` liefert `preis`/`einzelpreis` None, `preis_fehlt` und je Zeile `offen_arten`
+  (alles, was der Zeile fehlt; `offen` = das Erste davon). `speichern` bricht bei fehlendem Preis nicht mehr ab – die
+  Zeile bleibt mit `preis_fehlt` stehen und hält den Beleg offen; eine Zeile vom Beleg (mit `key`) fällt auch ganz leer
+  nicht weg. Die Reihenfolge der Zeilen in `werte["zeilen"]` ist die neue Reihenfolge (die Karte fügt mit „Zeile
+  darüber“ ein). `_UNLESBAR` erkennt auch „schlecht/kaum/schwer lesbar“ (solche Namen von Claude gelten als fehlende
+  Bezeichnung). Im Preisvergleich zählen Zeilen ohne Preis nicht (`_kaeufe`: netto ≤ 0). Tests:
+  `test_jede_zeile_bleibt_an_ihrem_platz`, `test_speichern_ohne_preis_bleibt_offen_und_reihenfolge`.
 - `hand: True` am Beleg = im Formular gespeichert: `kern._belege_uebernehmen` und `_lesen_uebernehmen` überschreiben
   den Bon dann nicht – erst „Claude neu lesen lassen“ (`neu_lesen_erlauben`) gibt ihn wieder frei.
 - Eine nicht lesbare Zeile gilt als geklärt, sobald sie eine Bezeichnung oder eine von Hand gewählte Kategorie hat.

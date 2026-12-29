@@ -74,6 +74,11 @@ Entscheidung zählen alle; „Wieder mitzählen“ hebt ein Behalten auf.
 
 ## Belegformular (ab 1.14.0)
 
+Ab 1.15.0 (mit peBs Assistent ab 1.109.0): Jede Artikelzeile des Belegs hat ihre Zeile im Formular, in der Reihenfolge
+des Belegs – auch wenn nur der Text oder nur der Preis zu lesen war. Eingetragen ist nur, was in genau dieser Zeile
+stand; der Rest ist leer und markiert („Preis fehlt“, „Bezeichnung fehlt“, „Zuordnung fehlt“). Ein fehlender Preis hält
+den Beleg offen, bis er eingetragen ist.
+
 Jeder Beleg ist ein Formular, das sich jederzeit von Hand ändern lässt – angezeigt und ausgefüllt wird es **nur im peBs
 Assistenten** (ab 1.106.0), hier liegen Regeln und Werte:
 

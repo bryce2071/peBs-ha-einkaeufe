@@ -224,8 +224,15 @@ def position_sauber(roh: Any, nr: int) -> dict[str, Any] | None:
     preis = zahl(roh.get("preis"))
     text = txt(roh.get("text"), 80)
     name = txt(roh.get("name"), 80) or text
-    if preis is None or not (text or name):
+    # ab 1.15.0: Jede Zeile des Belegs bleibt an ihrem Platz – auch wenn nur der Text oder nur der Preis zu lesen
+    # war. Ohne Preis: 0 mit ``preis_fehlt`` (das Formular zeigt die Preisfelder leer), ohne Text: „(nicht lesbar)“.
+    preis_fehlt = preis is None or bool(roh.get("preis_fehlt"))
+    if preis is None and not (text or name):
         return None
+    if preis is None:
+        preis = 0.0
+    if not (text or name):
+        text = name = "(nicht lesbar)"
     if abs(preis) > 100_000:
         return None
     typ = norm(roh.get("typ")) or "ware"
@@ -257,6 +264,9 @@ def position_sauber(roh: Any, nr: int) -> dict[str, Any] | None:
     rabatt = zahl(roh.get("rabatt"))
     if rabatt:
         p["rabatt"] = r2(abs(rabatt))
+    if preis_fehlt:
+        p["preis_fehlt"] = True
+        p["preis"] = 0.0
     return p
 
 
@@ -362,12 +372,13 @@ def zuordnung_schluessel(haendler_key: str, text: Any) -> str:
 
 
 # Bonzeilen, die Claude nicht lesen konnte – nur der Preis stimmt (z. B. „(nicht lesbare Zeile)“)
-_UNLESBAR = re.compile(r"nicht (?:lesbar|erkennbar|entzifferbar)|unlesbar|unleserlich")
+_UNLESBAR = re.compile(r"(?:nicht|schlecht|kaum|schwer) (?:lesbar|erkennbar|entzifferbar)|unlesbar|unleserlich")
 
 
 SELBST_LESEN_GRUND = (
     "Beim ersten Lesen waren Zeilen nicht lesbar oder die Summe passte nicht. Lies jede Zeile mit den Bildern nach "
-    "(Bezeichnung, Stückzahl, Einzelpreis) und achte auf Mengen („2 x“). Trag „(nicht lesbar)“ nur für eine Zeile ein, "
+    "(Bezeichnung, Stückzahl, Einzelpreis) und achte auf Mengen („2 x“). Jede Zeile des Bons ist eine Position an ihrer "
+    "Stelle; Text und Preis einer Position stammen aus derselben Zeile. Trag „(nicht lesbar)“ nur für eine Zeile ein, "
     "die auf dem Bon steht und auch im Bild nicht zu lesen ist – mit ihrem Betrag und an ihrer Stelle in der Reihenfolge.")
 
 

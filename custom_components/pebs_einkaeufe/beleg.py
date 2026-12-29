@@ -70,6 +70,11 @@ def offen(sp: dict[str, Any], b: dict[str, Any]) -> list[dict[str, Any]]:
             f"Die Zeilen ergeben {logik.euro(b['pruefung']['positionen'])}, die Gesamtsumme ist "
             f"{logik.euro(b['summe'])} – {logik.euro(abs(diff))} {'fehlen' if diff > 0 else 'zu viel'}.")})
     for nr, q in enumerate(b["positionen"], start=1):
+        if q.get("preis_fehlt"):
+            # ab 1.15.0: die Zeile steht an ihrem Platz, ihr Preis war nicht zu lesen (die Summe meldet sich dann auch)
+            wie = "" if q.get("unlesbar") and not q.get("produkt") else f" („{logik.kurz(q['name'], 40)}“)"
+            aus.append({"art": "preis", "key": q["key"], "text": (
+                f"Zeile {nr}{wie}: Der Preis war nicht zu lesen – bitte vom Beleg ablesen.")})
         if q.get("unlesbar") and not q.get("produkt"):
             # kannst du die Zeile auch auf dem Beleg nicht lesen, genügt die Zuordnung – dann zählt nur die Kategorie
             if q.get("kategorie_von") != "hand":
@@ -128,14 +133,23 @@ def formular(sp: dict[str, Any], b: dict[str, Any]) -> dict[str, Any]:
     """Ein aufbereiteter Bon als Formular (Werte, wie sie jetzt zählen – mit allem, was du schon geändert hast)."""
     stand = sp["beleg"].get(b["id"]) or {}
     fehlt = offen(sp, b)
-    je_key = {x["key"]: x for x in fehlt if x.get("key")}
+    je_key: dict[str, dict[str, Any]] = {}
+    for x in fehlt:
+        if x.get("key"):
+            je_key.setdefault(x["key"], x)  # je Zeile die erste Meldung (Preis vor Bezeichnung vor Zuordnung)
+    arten: dict[str, list[str]] = {}
+    for x in fehlt:
+        if x.get("key"):
+            arten.setdefault(x["key"], []).append(x["art"])
     zeilen = []
     for nr, q in enumerate(b["positionen"][:BELEG_ZEILEN_MAX], start=1):
         menge = q.get("menge") or 1
         unbenannt = bool(q.get("unlesbar") and not q.get("produkt"))
         zeilen.append({
             "key": q["key"], "nr": nr, "menge": menge, "einheit": q.get("einheit") or "stk",
-            "einzelpreis": logik.r2(q["preis"] / menge) if menge else q["preis"], "preis": q["preis"],
+            "einzelpreis": None if q.get("preis_fehlt") else (logik.r2(q["preis"] / menge) if menge else q["preis"]),
+            "preis": None if q.get("preis_fehlt") else q["preis"], "preis_fehlt": bool(q.get("preis_fehlt")),
+            "offen_arten": arten.get(q["key"]) or [],
             "name": "" if unbenannt else q.get("name") or q.get("text") or "", "text": q.get("text") or "",
             # „Sonstiges“, das keiner gewählt hat, steht leer da – so sieht keine Zuordnung gewählt aus, die es nicht ist
             "kategorie": "" if _unklar(sp, b, q) or (unbenannt and q.get("kategorie_von") != "hand") else q["kategorie"],
@@ -245,15 +259,17 @@ def speichern(sp: dict[str, Any], b: dict[str, Any], werte: Any, *, abschliessen
             continue
         name = logik.txt(z.get("name"), 80)
         menge, einzel, preis = _zahl(z.get("menge")), _zahl(z.get("einzelpreis")), _zahl(z.get("preis"))
-        if not name and preis is None and einzel is None:
-            continue  # leere Zeile
         q, p = alte.get(str(z.get("key") or "")) or (None, None)
+        if not name and preis is None and einzel is None and q is None:
+            continue  # leere neue Zeile – eine Zeile vom Beleg bleibt an ihrem Platz, auch wenn noch alles fehlt
         if menge is None or menge <= 0:
             menge = 1.0
         if preis is None and einzel is not None:
             preis = logik.r2(menge * einzel)
-        if preis is None:
-            return _fehler(f"Zeile {nr}: Der Gesamtpreis fehlt (oder Stück und Einzelpreis).")
+        preis_fehlt = preis is None
+        if preis_fehlt:
+            # ab 1.15.0: kein Abbruch – die Zeile bleibt an ihrem Platz und als „Preis fehlt“ offen
+            preis = 0.0
         if einzel is not None and abs(menge * einzel - preis) > BELEG_TOLERANZ + 0.005 * abs(preis):
             return _fehler(f"Zeile {nr}: {_menge_text(menge)} × {logik.euro(einzel)} sind "
                            f"{logik.euro(menge * einzel)}, als Gesamtpreis steht {logik.euro(preis)}.")
@@ -279,6 +295,10 @@ def speichern(sp: dict[str, Any], b: dict[str, Any], werte: Any, *, abschliessen
             return _fehler(f"Zeile {nr}: Die Bezeichnung fehlt.")
         pos.update(menge=round(menge, 3), preis=logik.r2(preis))
         pos.pop("rabatt", None)
+        if preis_fehlt:
+            pos["preis_fehlt"] = True
+        else:
+            pos.pop("preis_fehlt", None)
         if kat == "pfand":
             pos["typ"] = "pfand"
         elif kat and pos.get("typ") == "pfand":

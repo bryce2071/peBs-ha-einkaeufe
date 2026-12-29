@@ -41,7 +41,7 @@ def test_bon_sauber_typen_einheiten_zahlung():
            "zahlung": [{"art": "EC", "betrag": "4,49"}, {"art": "Tauschbörse", "betrag": 1}],
            "positionen": [{"text": "KÄSE", "preis": "2,99", "inhalt": 20, "inhalt_einheit": "cl"},
                           {"text": "LEERGUT", "preis": -0.25, "typ": "Leergut"},
-                          {"text": "", "preis": 1},
+                          {"text": "", "preis": None},
                           {"text": "BROT", "preis": "1,75", "menge": "0", "einheit": "Stück", "kategorie": "Brot"}]}
     bon, hinweise = logik.bon_sauber(roh)
     assert not hinweise

@@ -255,3 +255,59 @@ def test_kern_formular_im_assistenten():
         assert (await kern.async_dienst("beleg", {"aktion": "tags"}))["tags"]["lotto"] == ["Lotto"]
 
     asyncio.run(ablauf())
+
+
+# ---------------------------------------------------------------- ab 1.15.0: jede Zeile des Belegs an ihrem Platz
+
+BON_LUECKEN = {
+    "haendler": "Muster Markt", "filiale": "Musterstadt", "datum": "2026-06-01", "uhrzeit": "06:25", "summe": 25.5,
+    "sicherheit": "niedrig", "positionen": [
+        {"text": "NT SPIEL SET", "preis": None},                      # Zeile 1: Preis nicht zu lesen
+        {"text": "(nicht lesbar)", "preis": 10.0},                    # Zeile 2: Text nicht zu lesen
+        {"text": "", "preis": 4.0},                                   # Zeile 3: gar kein Text geliefert
+        pos("MUSTER KETCHUP", 5.19, "vorrat", name="Muster Ketchup"),  # Zeile 4: gelesen
+        {"text": "QTUXS BALL", "name": "(Text schlecht lesbar)", "preis": 0.81},
+    ]}
+
+
+def test_jede_zeile_bleibt_an_ihrem_platz():
+    """Wunsch des Nutzers (29.12.2026): je Zeile des Belegs eine Zeile im Formular, in der Reihenfolge des Belegs –
+    eingetragen ist nur, was zu lesen war. Kein Text einer Zeile mit dem Preis einer anderen."""
+    sp = _sp({"d9": BON_LUECKEN})
+    beleg.pflegen(sp, _alle(sp), ZEIT)
+    f = beleg.formular(sp, _bon(sp, "d9"))
+    z = f["zeilen"]
+    assert [x["nr"] for x in z] == [1, 2, 3, 4, 5]
+    assert z[0]["text"] == "NT SPIEL SET" and z[0]["preis"] is None and z[0]["einzelpreis"] is None
+    assert z[0]["preis_fehlt"] and z[0]["offen"] == "preis"
+    assert z[1]["name"] == "" and z[1]["preis"] == 10.0 and z[1]["offen"] == "bezeichnung"
+    assert z[2]["name"] == "" and z[2]["preis"] == 4.0
+    assert z[3]["name"] == "Muster Ketchup" and not z[3]["offen"]
+    assert z[4]["name"] == "" and z[4]["text"] == "QTUXS BALL" and z[4]["offen"] == "bezeichnung"
+    assert not f["zu"] and "preis" in f["offen_arten"] and "summe" in f["offen_arten"]
+    assert f["offen"][0].startswith("Die Zeilen ergeben")
+    assert "Zeile 1 („NT SPIEL SET“): Der Preis war nicht zu lesen – bitte vom Beleg ablesen." in f["offen"]
+
+
+def test_speichern_ohne_preis_bleibt_offen_und_reihenfolge():
+    sp = _sp({"d9": BON_LUECKEN})
+    beleg.pflegen(sp, _alle(sp), ZEIT)
+    b = _bon(sp, "d9")
+    w = _werte(beleg.formular(sp, b))
+    # eine neue Zeile vor Zeile 1 (im Formular „Zeile darüber einfügen“), Zeile 2 bekommt ihren Namen
+    w["zeilen"].insert(0, {"key": "", "name": "Brötchen", "menge": "1", "einzelpreis": "", "preis": "0,50",
+                           "kategorie": "brot", "fuer": ""})
+    w["zeilen"][2]["name"] = "Fritteuse"
+    w["zeilen"][2]["kategorie"] = "elektro"
+    assert beleg.speichern(sp, b, w, abschliessen=True, haushalt=HAUSHALT, zeit=ZEIT) == {"ok": True}
+    beleg.pflegen(sp, _alle(sp), ZEIT)
+    f = beleg.formular(sp, _bon(sp, "d9"))
+    assert [x["name"] or x["text"] for x in f["zeilen"]][:3] == ["Brötchen", "NT SPIEL SET", "Fritteuse"]
+    assert f["zeilen"][1]["preis_fehlt"] and not f["zu"]  # der fehlende Preis hält den Beleg offen
+    # Preis nachgetragen: die Marke ist weg
+    b = _bon(sp, "d9")
+    w = _werte(beleg.formular(sp, b))
+    w["zeilen"][1]["preis"] = "5,50"
+    assert beleg.speichern(sp, b, w, abschliessen=False, haushalt=HAUSHALT, zeit=ZEIT) == {"ok": True}
+    f = beleg.formular(sp, _bon(sp, "d9"))
+    assert f["zeilen"][1]["preis"] == 5.5 and not f["zeilen"][1]["preis_fehlt"]
