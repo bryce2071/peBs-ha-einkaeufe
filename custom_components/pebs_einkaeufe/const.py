@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "pebs_einkaeufe"
 NAME: Final = "peBs Einkäufe"
-VERSION: Final = "1.14.0"
+VERSION: Final = "1.14.1"
 
 SPEICHER_SCHLUESSEL: Final = DOMAIN
 SPEICHER_VERSION: Final = 1
@@ -208,9 +208,9 @@ KATEGORIE_TAGS: Final = {
     "alkohol": ("Lebensmittel",), "pfand": ("Lebensmittel",),
     "drogerie": ("Drogerie",), "putzen": ("Drogerie",), "haushalt": ("Haushalt",), "gesundheit": ("Gesundheit",),
     "tier": ("Haustiere",), "kleidung": ("Kleidung",), "elektro": ("Elektro & Technik",),
-    "haus_garten": ("Haus & Garten",), "buero": ("Schreibwaren & Büro",), "medien": ("Bücher & Zeitschriften",),
-    "freizeit": ("Freizeit",), "geschenke": ("Geschenke",), "lotto": ("Lotto",), "restaurant": ("Restaurant",),
-    "eintritt": ("Freizeit",), "tanken": ("Auto", "Tanken Benzin"), "dienstleistung": ("Dienstleistung",),
+    "haus_garten": ("Haus & Garten",), "buero": ("Schreibwaren & Büro",), "medien": ("Bücher",),
+    "freizeit": ("Freizeitbeschäftigungen",), "geschenke": ("Geschenke",), "lotto": ("Lotto",), "restaurant": ("Restaurant",),
+    "eintritt": ("Freizeitbeschäftigungen",), "tanken": ("Auto", "Tanken Benzin"), "dienstleistung": ("Dienstleistung",),
     "sonstiges": (),
 }
 TAG_OHNE: Final = "Einkauf"  # wenn keine Kategorie einen Tag ergibt (nur „Sonstiges“)
