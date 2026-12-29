@@ -333,6 +333,27 @@ def test_unlesbare_von_frueher_loesen():
     assert logik.unlesbare_loesen(sp) == 0 and "palt0000002" in sp["produkte"]
 
 
+def test_geratener_name_bleibt_nicht_in_der_zeile():
+    """Ein aus dem Dateinamen geratener Name galt über die gelernte Zuordnung auch nach dem Neulesen weiter."""
+    assert logik.geraten("Artikel (laut Dateiname wohl Mixer)") and not logik.geraten("Wohlfühl-Tee")
+    p = logik.position_sauber({"text": "KB SPIEL", "name": "Artikel (laut Dateiname wohl Mixer)", "preis": 3}, 1)
+    assert p["name"] == p["text"] == "KB SPIEL"
+    sp = _sp()
+    zeile = sp["bons"]["d2"]["positionen"][0]
+    hk = sp["bons"]["d2"]["haendler_key"]
+    zk = logik.zuordnung_schluessel(hk, zeile["text"])
+    sp["produkte"]["pgeraten001"] = {"name": "Artikel (laut Dateiname wohl Mixer)", "kategorie": "elektro"}
+    sp["zuordnungen"][zk] = "pgeraten001"
+    assert "Mixer" in _bon(sp, "d2")["positionen"][0]["name"]
+    assert logik.geratene_loesen(sp) == 1
+    q = _bon(sp, "d2")["positionen"][0]
+    assert "Mixer" not in q["name"] and q["produkt"] and "pgeraten001" not in sp["produkte"]
+    assert logik.geratene_loesen(sp) == 0
+    # was du am Produkt festgelegt hast, bleibt
+    sp["produkte"]["pgeraten002"] = {"name": "Vermutlich Mixer", "kategorie": "elektro", "kategorie_hand": True}
+    assert logik.geratene_loesen(sp) == 0 and "pgeraten002" in sp["produkte"]
+
+
 def test_aendern_position_produkt_und_konto():
     sp = _sp()
     b = _bon(sp, "d2")

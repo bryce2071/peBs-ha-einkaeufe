@@ -217,13 +217,25 @@ def kat_ok(kid: Any, sp: dict[str, Any] | None = None) -> bool:
     return kid in KATEGORIE_IDS or (isinstance(kid, str) and kid in ((sp or {}).get("kategorien") or {}))
 
 
+_GERATEN = re.compile(r"\blaut (?:datei|titel|notiz)|\b(?:vermutlich|wohl|moeglicherweise|eventuell)\b")
+
+
+def geraten(name: Any) -> bool:
+    """Ab 1.15.1: Vermutung statt Bezeichnung („… laut Dateiname wohl …“)? Feste Regel des Nutzers: In einer Zeile steht
+    nur, was dort zu lesen ist – ein geratener Name gilt nicht, dann bleibt der gedruckte Text."""
+    return bool(_GERATEN.search(norm(name)))
+
+
 def position_sauber(roh: Any, nr: int) -> dict[str, Any] | None:
     """Eine Position des Bons – None, wenn sie nichts kostet und keinen Text hat."""
     if not isinstance(roh, dict):
         return None
     preis = zahl(roh.get("preis"))
     text = txt(roh.get("text"), 80)
-    name = txt(roh.get("name"), 80) or text
+    name = txt(roh.get("name"), 80)
+    if geraten(name):  # ab 1.15.1
+        name = "" if text else "(nicht lesbar)"
+    name = name or text
     # ab 1.15.0: Jede Zeile des Belegs bleibt an ihrem Platz – auch wenn nur der Text oder nur der Preis zu lesen
     # war. Ohne Preis: 0 mit ``preis_fehlt`` (das Formular zeigt die Preisfelder leer), ohne Text: „(nicht lesbar)“.
     preis_fehlt = preis is None or bool(roh.get("preis_fehlt"))
@@ -1718,6 +1730,34 @@ def unlesbare_loesen(sp: dict[str, Any]) -> int:
             continue
         sp["produkte"].pop(pid)
         weg += 1
+    return weg
+
+
+def geratene_loesen(sp: dict[str, Any]) -> int:
+    """Ab 1.15.1: Hatte Claude einen Namen geraten, blieb er über die gelernte Zuordnung auch nach dem Neulesen in der
+    Zeile stehen. Solche Produkte fallen samt Zuordnungen weg (nicht, wenn du etwas daran festgelegt hast), die Zeilen
+    zeigen den gedruckten Text, und die Bons lernen neu. Rückgabe: entfernte Produkte und geänderte Zeilen."""
+    weg = 0
+    neu_lernen: set[str] = set()
+    for bid, bon in sp["bons"].items():
+        for p in bon.get("positionen") or []:
+            if geraten(p.get("name")) and p.get("text") != p.get("name"):
+                p["name"] = p.get("text") or "(nicht lesbar)"
+                neu_lernen.add(bid)
+                weg += 1
+    von_hand = {hp.get("produkt") for h in sp["hand"].values() for hp in (h.get("positionen") or {}).values()}
+    von_hand |= {prod.get("zu") for prod in sp["produkte"].values()}
+    pids = {pid for pid, prod in sp["produkte"].items() if geraten(prod.get("name")) and pid not in von_hand
+            and not any(prod.get(k) for k in ("kategorie_hand", "konto", "fuer", "zu"))}
+    if pids:
+        for zk in [k for k, x in sp["zuordnungen"].items() if x in pids]:
+            sp["zuordnungen"].pop(zk)
+        for pid in pids:
+            sp["produkte"].pop(pid)
+        weg += len(pids)
+        neu_lernen |= set(sp["bons"])  # welche Bons das Produkt hatten, steht nur in den Zuordnungen
+    for bid in neu_lernen:
+        produkte_lernen(sp, bid)
     return weg
 
 

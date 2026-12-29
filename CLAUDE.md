@@ -162,6 +162,9 @@
   darüber“ ein). `_UNLESBAR` erkennt auch „schlecht/kaum/schwer lesbar“ (solche Namen von Claude gelten als fehlende
   Bezeichnung). Im Preisvergleich zählen Zeilen ohne Preis nicht (`_kaeufe`: netto ≤ 0). Tests:
   `test_jede_zeile_bleibt_an_ihrem_platz`, `test_speichern_ohne_preis_bleibt_offen_und_reihenfolge`.
+- Geratene Namen (ab 1.15.1): „… laut Dateiname wohl …“, „vermutlich …“ gelten nie als Bezeichnung (`logik.geraten`).
+  Anlass: Claude las den Bon nach den neuen Regeln richtig, die Zeile zeigte trotzdem den früher geratenen Namen – er
+  steckte im gelernten Produkt (Laden + Bonzeile). `geratene_loesen` räumt solche Produkte beim Laden weg.
 - `hand: True` am Beleg = im Formular gespeichert: `kern._belege_uebernehmen` und `_lesen_uebernehmen` überschreiben
   den Bon dann nicht – erst „Claude neu lesen lassen“ (`neu_lesen_erlauben`) gibt ihn wieder frei.
 - Eine nicht lesbare Zeile gilt als geklärt, sobald sie eine Bezeichnung oder eine von Hand gewählte Kategorie hat.

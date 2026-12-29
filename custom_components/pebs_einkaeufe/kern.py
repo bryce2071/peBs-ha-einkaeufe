@@ -91,7 +91,8 @@ class Kern:
         self.sp = logik.speicher_sauber(await self.store.async_load())
         self.konto_namen = list(self.sp["einstellungen"].get("konto_namen") or [])
         logik.eigene_merken(self.sp)  # ab 1.14.0: Namen deiner eigenen Kategorien
-        if logik.unlesbare_loesen(self.sp):  # ab 1.3.0: nicht lesbare Zeilen ohne gemeinsames Produkt
+        # ab 1.3.0: nicht lesbare Zeilen ohne gemeinsames Produkt; ab 1.15.1: geratene Namen weg
+        if logik.unlesbare_loesen(self.sp) + logik.geratene_loesen(self.sp):
             self._speichern()
         await self._rechnen()
 
