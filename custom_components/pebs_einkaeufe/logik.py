@@ -32,7 +32,7 @@ from .const import (
     KATEGORIEN,
     KONTO_HAUPT_EINKAUF,
     KONTO_STANDARD,
-    KONTO_UNTER_NICHT,
+    KONTO_UNTER_NICHT, LOTTO_NAME,
     MAX_POSITIONEN,
     DOPPELT_MINUTEN,
     DUBLETTEN_MELDUNGEN_MAX,
@@ -593,6 +593,9 @@ def bon_aufbereiten(bon_id: str, sp: dict[str, Any], *, konto_namen: list[str] |
             q["kategorie"], q["kategorie_von"] = prod["kategorie"], "produkt"
         elif p.get("kategorie") in KATEGORIE_IDS:
             q["kategorie_von"] = "claude"
+            if p["kategorie"] == "sonstiges" and p["typ"] == "ware" and \
+                    re.search(LOTTO_NAME, f"{p.get('text') or ''} {q.get('name') or ''}", re.IGNORECASE):
+                q["kategorie"] = "lotto"
         else:
             q["kategorie"], q["kategorie_von"] = ("pfand" if p["typ"] == "pfand" else "sonstiges"), ""
         if p["typ"] == "pfand":
@@ -1566,7 +1569,10 @@ def bon_stand(sp: dict[str, Any], bons: list[dict[str, Any]], paperless_ids: Any
             len(b["positionen"]), "unlesbar": [{"nr": _zeile_nr(b, q)[0], "preis": q["preis"]} for q in offen],
             "stimmt": bool(b["pruefung"]["stimmt"] or b["summe_ok"]), "differenz": b["pruefung"]["differenz"],
             "liest_neu": lesen.get("status") in ("geplant", "faellig", "laeuft"), "zaehlt": not b["aus"],
-            "buchung": bool(b.get("buchung"))}
+            "buchung": bool(b.get("buchung")),
+            # ab 1.12.0: was der Bon enthält und wie es zählt – für die Fakten je Dokument in der Paperless-Ordnung
+            "artikel": [{"name": q.get("name") or q.get("text") or "", "preis": q["preis"],
+                         "kategorie": kategorie_name(q["kategorie"])} for q in b["positionen"][:40]]}
     return aus
 
 

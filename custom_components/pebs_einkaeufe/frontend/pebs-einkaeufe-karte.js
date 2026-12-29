@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.11.0";
+  const VERSION = "1.12.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -4111,6 +4111,7 @@
 
     _hilfeAllgemein() {
       return this._hilfe("allgemein", "Wichtig zu wissen", [
+        "<b>Lotto &amp; Glücksspiel (neu in 1.12):</b> Lotto-Einzahlungen, Eurojackpot, Toto und Rubbellose haben eine eigene Kategorie und zählen nicht mehr unter „Sonstiges“ – auch auf Kassenzetteln, die schon gelesen sind. Steht Lotto mit Lebensmitteln auf einem Bon, zählt jede Zeile für sich.",
         "<b>Nicht lesbare Zeilen (neu in 1.11):</b> Kann Claude auf einem Kassenzettel etwas nicht lesen oder stimmt die Summe nicht, liest er ihn einmal von selbst mit den Bildern nach. Bleibt eine Zeile unlesbar, steht sie im peBs Assistenten unter „Zu entscheiden“ – mit Zeilennummer („Zeile 3 von 5“), dem Bild dieser Zeile und Feldern für Bezeichnung, Stückzahl, Einzelpreis und Kategorie. Was du dort einträgst, gilt nur für diesen Bon; passt die Summe dann nicht, sagt es die Meldung.",
         "<b>Nach einem Neustart (neu in 1.10.2):</b> Neu geholt wird erst, wenn Home Assistant fertig gestartet ist – ein paar Minuten danach ist alles aktuell. So hält das Einlesen den Start nicht auf.",
         "<b>Fragen an Claude als orange Zahl (neu in 1.10):</b> Hast du über „Claude fragen“ etwas gefragt, steht eine orange Zahl mit Sprechblase am Kassenzettel bzw. Produkt und am Reiter, an dem du gefragt hast – genauso links im Menü und oben am Tab. Sie zählt vom Absenden, bis du die Antwort gesehen hast (Eintrag aufklappen). Grau ist sie, wenn „Fragen an Claude“ im Balken über der Karte nicht mitzählt.",

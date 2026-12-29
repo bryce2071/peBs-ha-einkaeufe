@@ -118,6 +118,13 @@
   `kern._selbst_nachlesen`, höchstens einmal je Bon, nach `SELBST_LESEN_H` Stunden ohne Antwort wird gefragt).
 - Dienst `bon_stand` (`paperless_ids`) für die Paperless-Ordnung in peBs Strom & Wasser ab 1.33.0 – Felder dort mitziehen.
 
+## Lotto und Artikel in `bon_stand` (ab 1.12.0)
+
+- Wunsch des Nutzers (29.12.2026): Lotto auf einem Tankstellen-Bon ist kein Lebensmittel und nicht „Sonstiges“ → Kategorie
+  `lotto`. Vorher als „sonstiges“ Gelesenes erkennt `LOTTO_NAME` in `bon_aufbereiten` (eine Wahl von Hand geht vor).
+- `bon_stand` liefert je Bon `artikel` (name, preis, kategorie) für die Fakten je Dokument in der Paperless-Ordnung
+  (peBs Strom & Wasser ab 1.34.0) – Felder dort mitziehen.
+
 ## Dubletten (Regel für alle peBs-Integrationen, festgelegt am 27.12.2026)
 
 - Wunsch des Nutzers: Vor jedem automatischen Anlegen oder Übernehmen prüfen, ob es das schon gibt.

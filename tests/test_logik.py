@@ -556,3 +556,15 @@ def test_selbst_nachlesen_und_stand():
     assert logik.position_benennen(sp, "d9", key, "Vase", "haushalt")["ok"]
     assert "d9" not in logik.nachlesen_faellig(sp, alle(), 99)
     assert logik.bon_stand(sp, alle(), [109])["109"]["unlesbar"] == []
+
+
+def test_lotto_eigene_kategorie_auch_nachtraeglich():
+    sp = _sp()
+    _bon_unlesbar(sp)
+    sp["bons"]["d9"]["positionen"] = [
+        {**sp["bons"]["d9"]["positionen"][0], "text": "Lotto Einzahlung", "name": "Lotto-Einzahlung",
+         "kategorie": "sonstiges", "preis": 5.0}]
+    q = _bon(sp, "d9")["positionen"][0]
+    assert q["kategorie"] == "lotto" and q["konto"] == "Freizeit/Sonstige Freizeitausgaben"
+    st = logik.bon_stand(sp, logik.alle_aufbereiten(sp, konto_namen=KONTO, haushalt=HAUSHALT), [109])["109"]
+    assert st["artikel"] == [{"name": "Lotto-Einzahlung", "preis": 5.0, "kategorie": "Lotto & Glücksspiel"}]

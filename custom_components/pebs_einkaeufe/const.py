@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "pebs_einkaeufe"
 NAME: Final = "peBs Einkäufe"
-VERSION: Final = "1.11.0"
+VERSION: Final = "1.12.0"
 
 SPEICHER_SCHLUESSEL: Final = DOMAIN
 SPEICHER_VERSION: Final = 1
@@ -111,11 +111,15 @@ KATEGORIEN: Final = (
      "beispiele": "Spielzeug, Sportartikel, Bastelbedarf, Partybedarf"},
     {"id": "geschenke", "name": "Geschenke & Gutscheine", "icon": "mdi:gift-outline", "bereich": "sonstiges",
      "beispiele": "Geschenke, Geschenkkarten, Blumen zum Verschenken"},
+    {"id": "lotto", "name": "Lotto & Glücksspiel", "icon": "mdi:clover", "bereich": "sonstiges",
+     "beispiele": "Lotto-Einzahlung, Eurojackpot, Toto, Rubbellose"},
     {"id": "pfand", "name": "Pfand", "icon": "mdi:bottle-wine-outline", "bereich": "sonstiges",
      "beispiele": "Flaschenpfand, Leergut (negativ)"},
     {"id": "sonstiges", "name": "Sonstiges", "icon": "mdi:dots-horizontal-circle-outline", "bereich": "sonstiges",
      "beispiele": "alles, was nirgends passt"},
 )
+# ab 1.12.0: Zeilen, die Claude vor der Kategorie „lotto“ als „sonstiges“ gelesen hat, am Namen erkennen
+LOTTO_NAME: Final = r"\b(lotto|eurojackpot|toto|rubbellose?|glücksspirale|gluecksspirale)\b"
 KATEGORIE_IDS: Final = tuple(k["id"] for k in KATEGORIEN)
 # Wohin ein Teil der Buchung in peBs Kontoauszüge fällt, wenn weder du noch Claude etwas Genaueres angibt. Lebensmittel
 # kommen als Unterkategorien unter „Lebensmittel“ – so wird aus „Lebensmittel/Supermarkt“ eine genaue Verteilung.
@@ -130,6 +134,7 @@ KONTO_STANDARD: Final = {
     "tier": "Haustiere/Futter & Tierbedarf", "kleidung": "Lifestyle/Bekleidung", "elektro": "Lifestyle/Elektrohandel",
     "haus_garten": "Wohnen/Haus & Garten", "buero": "Wohnen/Bueroartikel", "medien": "Freizeit/Buecher & Zeitungen",
     "freizeit": "Freizeit/Sonstige Freizeitausgaben", "geschenke": "Lifestyle/Geschenke", "pfand": "Lebensmittel/Pfand",
+    "lotto": "Freizeit/Sonstige Freizeitausgaben",
     "sonstiges": "",
 }
 
