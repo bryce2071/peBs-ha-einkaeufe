@@ -125,6 +125,14 @@
 - `bon_stand` liefert je Bon `artikel` (name, preis, kategorie) für die Fakten je Dokument in der Paperless-Ordnung
   (peBs Strom & Wasser ab 1.34.0) – Felder dort mitziehen.
 
+## Jeder Beleg ist ein Einkauf (ab 1.13.0)
+
+- Wunsch des Nutzers (29.12.2026): jeder Beleg zählt, egal wo – Restaurant, Tankstelle, Hüpfburg. Regel für Claude in
+  `logik.EINKAUF_ANLEITUNG` des Assistenten (ab 1.105.0); ausgenommen nur Online-Bestellungen, Rechnungen zum Überweisen und
+  reine Kartenbelege neben dem Bon. Neue Kategorien `restaurant`, `eintritt`, `tanken`, `dienstleistung` mit leerem Konto:
+  Der Teil bleibt in der Kategorie der Buchung, so zählt nichts doppelt. `DOKUMENTTYP_STANDARD` leer = der Assistent
+  durchsucht alle Belegarten (`EINKAUF_DOKUMENTTYPEN`). `MAX_POSITIONEN` 1000, im Assistenten ebenso – gemeinsam ändern.
+
 ## Dubletten (Regel für alle peBs-Integrationen, festgelegt am 27.12.2026)
 
 - Wunsch des Nutzers: Vor jedem automatischen Anlegen oder Übernehmen prüfen, ob es das schon gibt.

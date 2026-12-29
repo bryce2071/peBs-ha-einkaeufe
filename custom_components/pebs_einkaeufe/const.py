@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "pebs_einkaeufe"
 NAME: Final = "peBs Einkäufe"
-VERSION: Final = "1.12.0"
+VERSION: Final = "1.13.0"
 
 SPEICHER_SCHLUESSEL: Final = DOMAIN
 SPEICHER_VERSION: Final = 1
@@ -113,6 +113,15 @@ KATEGORIEN: Final = (
      "beispiele": "Geschenke, Geschenkkarten, Blumen zum Verschenken"},
     {"id": "lotto", "name": "Lotto & Glücksspiel", "icon": "mdi:clover", "bereich": "sonstiges",
      "beispiele": "Lotto-Einzahlung, Eurojackpot, Toto, Rubbellose"},
+    # ab 1.13.0: jeder Beleg zählt, nicht nur der aus einem Laden
+    {"id": "restaurant", "name": "Restaurant & Imbiss", "icon": "mdi:silverware-fork-knife", "bereich": "sonstiges",
+     "beispiele": "Speisen und Getränke in Restaurant, Café, Bar, Imbiss, Eisdiele, Trinkgeld"},
+    {"id": "eintritt", "name": "Eintritt & Ausflüge", "icon": "mdi:ticket-outline", "bereich": "sonstiges",
+     "beispiele": "Schwimmbad, Kino, Freizeitpark, Hüpfburg, Museum, Club, Fahrgeschäfte"},
+    {"id": "tanken", "name": "Tanken & Laden", "icon": "mdi:gas-station-outline", "bereich": "sonstiges",
+     "beispiele": "Benzin, Diesel, Ladestrom, AdBlue"},
+    {"id": "dienstleistung", "name": "Dienstleistung & Parken", "icon": "mdi:account-wrench-outline",
+     "bereich": "sonstiges", "beispiele": "Friseur, Kosmetik, Reinigung, Reparatur, Parken, Fahrkarten, Autowäsche"},
     {"id": "pfand", "name": "Pfand", "icon": "mdi:bottle-wine-outline", "bereich": "sonstiges",
      "beispiele": "Flaschenpfand, Leergut (negativ)"},
     {"id": "sonstiges", "name": "Sonstiges", "icon": "mdi:dots-horizontal-circle-outline", "bereich": "sonstiges",
@@ -135,6 +144,8 @@ KONTO_STANDARD: Final = {
     "haus_garten": "Wohnen/Haus & Garten", "buero": "Wohnen/Bueroartikel", "medien": "Freizeit/Buecher & Zeitungen",
     "freizeit": "Freizeit/Sonstige Freizeitausgaben", "geschenke": "Lifestyle/Geschenke", "pfand": "Lebensmittel/Pfand",
     "lotto": "Freizeit/Sonstige Freizeitausgaben",
+    # „“: der Teil bleibt in der Kategorie, die die Buchung im Konto schon hat (Restaurant, Tankstelle …)
+    "restaurant": "", "eintritt": "", "tanken": "", "dienstleistung": "",
     "sonstiges": "",
 }
 
@@ -152,7 +163,7 @@ INHALT_EINHEITEN: Final = ("g", "kg", "ml", "l", "stk", "m")  # Packungsgröße
 TYPEN: Final = ("ware", "pfand", "rabatt")
 ZAHLARTEN: Final = ("karte", "bar", "gutschein", "sonstiges")
 
-MAX_POSITIONEN: Final = 200  # je Bon
+MAX_POSITIONEN: Final = 1000  # je Bon (bis 1.12.0: 200)
 SUMME_TOLERANZ: Final = 0.05  # € – darüber stimmt die Summe der Positionen nicht mit dem Bon überein
 # ab 1.8.0 sicher doppelt (logik.sicher_doppelt): Uhrzeiten höchstens so weit auseinander, bei gleicher Minute so viel
 # Anteil gleicher Preise, sonst alle Preise gleich und mindestens so viele verschiedene
@@ -167,4 +178,4 @@ DAZU_TOLERANZ: Final = 0.011
 DAZU_MAX_STUECK: Final = 12
 DAZU_VORSCHLAEGE: Final = 2  # so viele Artikel bekommen in „Zu entscheiden“ einen eigenen Knopf
 NACHHOLEN_JE_LAUF: Final = 6  # ältere Kassenzettel aus Paperless, die Claude je Lauf liest
-DOKUMENTTYP_STANDARD: Final = "Kassenzettel"
+DOKUMENTTYP_STANDARD: Final = ""  # ab 1.13.0: alle Belegarten, die der Assistent kennt (Kassenzettel, Quittung …)

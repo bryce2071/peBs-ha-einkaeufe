@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.12.0";
+  const VERSION = "1.13.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -4111,6 +4111,7 @@
 
     _hilfeAllgemein() {
       return this._hilfe("allgemein", "Wichtig zu wissen", [
+        "<b>Jeder Beleg zählt (neu in 1.13):</b> Nicht nur Kassenzettel aus Läden, auch Belege von Restaurant, Imbiss, Tankstelle, Eintritt oder Friseur stehen hier mit allen Zeilen. Dafür gibt es die Kategorien Restaurant &amp; Imbiss, Eintritt &amp; Ausflüge, Tanken &amp; Laden und Dienstleistung &amp; Parken. Im Konto bleibt die Buchung in ihrer Kategorie, es zählt also nichts doppelt. Ältere Belege holt „nachholen“. Lange Bons gehen bis 1000 Zeilen (vorher 200).",
         "<b>Lotto &amp; Glücksspiel (neu in 1.12):</b> Lotto-Einzahlungen, Eurojackpot, Toto und Rubbellose haben eine eigene Kategorie und zählen nicht mehr unter „Sonstiges“ – auch auf Kassenzetteln, die schon gelesen sind. Steht Lotto mit Lebensmitteln auf einem Bon, zählt jede Zeile für sich.",
         "<b>Nicht lesbare Zeilen (neu in 1.11):</b> Kann Claude auf einem Kassenzettel etwas nicht lesen oder stimmt die Summe nicht, liest er ihn einmal von selbst mit den Bildern nach. Bleibt eine Zeile unlesbar, steht sie im peBs Assistenten unter „Zu entscheiden“ – mit Zeilennummer („Zeile 3 von 5“), dem Bild dieser Zeile und Feldern für Bezeichnung, Stückzahl, Einzelpreis und Kategorie. Was du dort einträgst, gilt nur für diesen Bon; passt die Summe dann nicht, sagt es die Meldung.",
         "<b>Nach einem Neustart (neu in 1.10.2):</b> Neu geholt wird erst, wenn Home Assistant fertig gestartet ist – ein paar Minuten danach ist alles aktuell. So hält das Einlesen den Start nicht auf.",
