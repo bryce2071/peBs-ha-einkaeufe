@@ -6,7 +6,7 @@ from typing import Final
 
 DOMAIN: Final = "pebs_einkaeufe"
 NAME: Final = "peBs Einkäufe"
-VERSION: Final = "1.13.0"
+VERSION: Final = "1.14.0"
 
 SPEICHER_SCHLUESSEL: Final = DOMAIN
 SPEICHER_VERSION: Final = 1
@@ -49,6 +49,7 @@ DIENST_NACHLESEN: Final = "nachlesen"
 DIENST_NACHHOLEN: Final = "nachholen"
 SELBST_LESEN_H: Final = 36  # ab 1.11.0: so lange auf die Antwort eines eigenen Auftrags „neu lesen“ warten
 DIENST_BON_STAND: Final = "bon_stand"  # ab 1.11.0: angekommen, gelesen, Summe? (Paperless-Ordnung)
+DIENST_BELEG: Final = "beleg"  # ab 1.14.0: Belegformular des peBs Assistenten (holen, speichern, neu lesen …)
 DIENST_ASSISTENT_OFFEN: Final = "assistent_offen"
 DIENST_ASSISTENT_ENTSCHEIDEN: Final = "assistent_entscheiden"
 # peBs-Verbund (ab 1.6.0): Zentrale im peBs Assistenten (docs/verbund.md dort) – Kassenzettel zu Bezügen anderer
@@ -59,7 +60,7 @@ VERBUND_NAME: Final = "peBs Einkäufe"
 DIENSTE: Final = (DIENST_DATEN, DIENST_AKTUALISIEREN, DIENST_KATEGORIEN, DIENST_BONS, DIENST_PERSONEN, DIENST_POSITION,
                   DIENST_PRODUKT, DIENST_BON, DIENST_DOPPELT, DIENST_KONTO, DIENST_NACHLESEN, DIENST_NACHHOLEN,
                   DIENST_ASSISTENT_OFFEN, DIENST_ASSISTENT_ENTSCHEIDEN, DIENST_VERBUND_SUCHEN,
-                  DIENST_VERBUND_KORREKTUR, DIENST_BON_STAND)
+                  DIENST_VERBUND_KORREKTUR, DIENST_BON_STAND, DIENST_BELEG)
 NUR_ANTWORT: Final = (DIENST_DATEN, DIENST_KATEGORIEN, DIENST_BONS, DIENST_PERSONEN, DIENST_ASSISTENT_OFFEN,
                       DIENST_VERBUND_SUCHEN, DIENST_BON_STAND)
 
@@ -179,3 +180,37 @@ DAZU_MAX_STUECK: Final = 12
 DAZU_VORSCHLAEGE: Final = 2  # so viele Artikel bekommen in „Zu entscheiden“ einen eigenen Knopf
 NACHHOLEN_JE_LAUF: Final = 6  # ältere Kassenzettel aus Paperless, die Claude je Lauf liest
 DOKUMENTTYP_STANDARD: Final = ""  # ab 1.13.0: alle Belegarten, die der Assistent kennt (Kassenzettel, Quittung …)
+
+# ---------------------------------------------------------------- Belegformular (ab 1.14.0, beleg.py)
+# Zahlungsvermerk im Kopf des Belegs. Kennungen nie ändern (stehen in den Bons und bei Claude).
+VERMERKE: Final = (
+    {"id": "bezahlt", "name": "bezahlt"},
+    {"id": "bar", "name": "bar bezahlt"},
+    {"id": "karte", "name": "mit Karte bezahlt"},
+    {"id": "gutschein", "name": "mit Gutschein bezahlt"},
+    {"id": "gemischt", "name": "teils bar, teils mit Karte bezahlt"},
+    {"id": "offen", "name": "noch nicht bezahlt"},
+    {"id": "unbekannt", "name": "nicht zu erkennen"},
+)
+VERMERK_IDS: Final = tuple(v["id"] for v in VERMERKE)
+REST_MAX: Final = 6000  # Zeichen im Feld „Nicht für die Auswertung benötigte Textbereiche“
+BELEG_ZEILEN_MAX: Final = 300  # Zeilen, die das Formular je Beleg zeigt und annimmt
+BELEG_TOLERANZ: Final = 0.02  # € – Stück mal Einzelpreis darf so weit vom Gesamtpreis der Zeile abweichen
+BELEG_MELDEN_MAX: Final = 200  # so viele Belege gehen je Lauf an den peBs Assistenten (Tags in Paperless)
+ASSISTENT_BELEG_STAND: Final = "beleg_stand"  # Dienst des peBs Assistenten (ab 1.106.0): Stand und Tags je Beleg
+# Tags in Paperless je Kategorie, sobald der Beleg abgeschlossen ist (Wunsch des Nutzers: Lotto → „Lotto“, Tanken →
+# „Auto“ + „Tanken Benzin“). Ein Tag steht für ein Thema, nie für einen einzelnen Artikel. Eigene Kategorien bekommen
+# ihren Namen als Tag. Ändern: Dienst beleg mit aktion tags.
+KATEGORIE_TAGS: Final = {
+    "obst_gemuese": ("Lebensmittel",), "brot": ("Lebensmittel",), "milch": ("Lebensmittel",),
+    "fleisch": ("Lebensmittel",), "tiefkuehl": ("Lebensmittel",), "vorrat": ("Lebensmittel",),
+    "suesses": ("Lebensmittel",), "getraenke": ("Lebensmittel",), "kaffee": ("Lebensmittel",),
+    "alkohol": ("Lebensmittel",), "pfand": ("Lebensmittel",),
+    "drogerie": ("Drogerie",), "putzen": ("Drogerie",), "haushalt": ("Haushalt",), "gesundheit": ("Gesundheit",),
+    "tier": ("Haustiere",), "kleidung": ("Kleidung",), "elektro": ("Elektro & Technik",),
+    "haus_garten": ("Haus & Garten",), "buero": ("Schreibwaren & Büro",), "medien": ("Bücher & Zeitschriften",),
+    "freizeit": ("Freizeit",), "geschenke": ("Geschenke",), "lotto": ("Lotto",), "restaurant": ("Restaurant",),
+    "eintritt": ("Freizeit",), "tanken": ("Auto", "Tanken Benzin"), "dienstleistung": ("Dienstleistung",),
+    "sonstiges": (),
+}
+TAG_OHNE: Final = "Einkauf"  # wenn keine Kategorie einen Tag ergibt (nur „Sonstiges“)

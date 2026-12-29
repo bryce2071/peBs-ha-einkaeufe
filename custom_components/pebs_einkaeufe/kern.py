@@ -16,16 +16,18 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect, async_dis
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import logik, quellen
+from . import beleg, logik, quellen
 from .const import (
+    ASSISTENT_BELEG_STAND,
+    ASSISTENT_DOMAIN,
     ASSISTENT_EREIGNIS_WERTE,
     ASSISTENT_SIGNAL,
+    BELEG_MELDEN_MAX,
     DOMAIN,
     EREIGNIS_NEU,
     INTERVALL_MIN,
     KARTE_TYP,
     KATEGORIE_IDS,
-    KATEGORIEN,
     KONTO_SIGNAL,
     KONTO_STANDARD,
     NACHHOLEN_JE_LAUF,
@@ -38,6 +40,7 @@ from .const import (
     START_VERZOEGERUNG_S,
     VERBUND_NAME,
     VERSION,
+    ZU_ENTSCHEIDEN_MAX,
 )
 from .nach_start import async_call_later, async_track_time_interval
 
@@ -79,6 +82,7 @@ class Kern:
         self._nachlauf: dict[str, Callable[[], None]] = {}
         self._orte: dict[str, Any] = {}
         self._orte_zeit = 0.0
+        self._meldet = False  # ab 1.14.0: Belege gehen gerade an den peBs Assistenten
         self._fuer_konto = ""  # Fingerabdruck der Bons für peBs Kontoauszüge (Ereignis nur bei Änderung)
 
     # ------------------------------------------------------------ Start und Speicher
@@ -86,6 +90,7 @@ class Kern:
     async def async_laden(self) -> None:
         self.sp = logik.speicher_sauber(await self.store.async_load())
         self.konto_namen = list(self.sp["einstellungen"].get("konto_namen") or [])
+        logik.eigene_merken(self.sp)  # ab 1.14.0: Namen deiner eigenen Kategorien
         if logik.unlesbare_loesen(self.sp):  # ab 1.3.0: nicht lesbare Zeilen ohne gemeinsames Produkt
             self._speichern()
         await self._rechnen()
@@ -190,6 +195,7 @@ class Kern:
                 await self._rechnen()
             # ab 1.11.0: nicht Lesbares einmal von selbst mit den Bildern nachlesen lassen
             await self._selbst_nachlesen()
+            self._belege_pflegen()
             self._speichern()
             self.stand.update(zeit=dt_util.now().isoformat(timespec="seconds"), laeuft=False, fehler=fehler,
                               quellen=stand, grund=grund)
@@ -197,6 +203,7 @@ class Kern:
                 _LOGGER.warning("%s: %s", NAME, "; ".join(fehler))
         async_dispatcher_send(self.hass, SIGNAL_NEU)
         self._konto_melden()
+        await self._belege_melden()
         return {"ok": not fehler, "fehler": "; ".join(fehler), **zahlen, "bons": len(self.sp["bons"])}
 
     def _belege_uebernehmen(self, dokumente: list[dict[str, Any]], zahlen: dict[str, int]) -> None:
@@ -208,6 +215,8 @@ class Kern:
             if not bid or not isinstance(d.get("einkauf"), dict):
                 continue
             da.add(bid)
+            if beleg.von_hand(self.sp, bid):
+                continue  # ab 1.14.0: im Belegformular von Hand gespeichert – bleibt, bis du Claude neu lesen lässt
             gelesen = self.sp["lesen"].get(bid) or {}
             if gelesen.get("uebernommen") and str(gelesen["uebernommen"]) >= str(d.get("stand") or ""):
                 continue  # die Version aus „neu lesen“ ist neuer als die Auswertung
@@ -219,6 +228,7 @@ class Kern:
         for bid, bon in list(self.sp["bons"].items()):
             if bon.get("quelle") == "assistent" and bid not in da:
                 self.sp["bons"].pop(bid, None)
+                self.sp["beleg"].pop(bid, None)
                 zahlen["weg"] += 1
 
     def _lesen_uebernehmen(self, eintraege: list[dict[str, Any]], zahlen: dict[str, int]) -> None:
@@ -237,6 +247,9 @@ class Kern:
             if e.get("status") != "beantwortet" or not isinstance(e.get("einkauf"), dict):
                 continue
             if merk.get("uebernommen") == (e.get("beantwortet") or "x"):
+                continue
+            if beleg.von_hand(self.sp, bid):  # ab 1.14.0: dein Formular geht einer älteren Antwort vor
+                merk["uebernommen"] = e.get("beantwortet") or dt_util.now().isoformat(timespec="seconds")
                 continue
             alt = self.sp["bons"].get(bid) or {}
             zustand, hinweise = logik.bon_uebernehmen(self.sp, bid, e["einkauf"], {
@@ -275,16 +288,126 @@ class Kern:
                 self.hass.bus.async_fire(EREIGNIS_NEU, {"bons": len(self.bons)})
 
     async def _nach_aenderung(self) -> None:
-        self._speichern()
         await self._rechnen()
+        self._belege_pflegen()
+        self._speichern()
         async_dispatcher_send(self.hass, SIGNAL_NEU)
         self._konto_melden()
+        await self._belege_melden()
+
+    # ------------------------------------------------------------ Belegformular (ab 1.14.0, Regeln in beleg.py)
+
+    def _belege_pflegen(self) -> None:
+        """Belege ohne Offenes schließen sich selbst ab, Belege mit Offenem stehen wieder im peBs Assistenten."""
+        beleg.pflegen(self.sp, self.bons, dt_util.now().isoformat(timespec="seconds"))
+
+    async def _belege_melden(self) -> None:
+        """Dem peBs Assistenten sagen, welche Belege offen sind (bleiben im Paperless-Posteingang) und welche
+        abgeschlossen – mit den Tags aus ihren Kategorien, die er dann in Paperless setzt. Nur Geändertes; was nicht
+        ankommt, geht beim nächsten Lauf noch einmal."""
+        if not self.hass.services.has_service(ASSISTENT_DOMAIN, ASSISTENT_BELEG_STAND):
+            return
+        liste = beleg.meldungen(self.sp, self.bons, BELEG_MELDEN_MAX)
+        if not liste or self._meldet:
+            return
+        self._meldet = True
+        try:
+            async with asyncio.timeout(120):
+                erg = await self.hass.services.async_call(
+                    ASSISTENT_DOMAIN, ASSISTENT_BELEG_STAND,
+                    {"herkunft": DOMAIN, "belege": [{k: v for k, v in m.items() if k != "bon"} for m in liste]},
+                    blocking=True, return_response=True)
+        except Exception as err:  # noqa: BLE001 – der Assistent darf das Rechnen hier nicht aufhalten
+            _LOGGER.warning("%s: Belege nicht an den peBs Assistenten gemeldet: %s", NAME, err)
+            return
+        finally:
+            self._meldet = False
+        fertig = {int(x) for x in (erg or {}).get("ok_ids") or [] if str(x).isdigit()}
+        for m in liste:
+            if m["paperless_id"] in fertig:
+                beleg.gemeldet(self.sp, m)
+        if fertig:
+            self._speichern()
+
+    def _bon(self, bid: str) -> dict[str, Any] | None:
+        return next((b for b in self.bons if b["id"] == bid), None)
+
+    def _bon_suchen(self, d: dict[str, Any]) -> dict[str, Any] | None:
+        """Beleg zu id, Dokument im Assistenten oder Paperless-Kennung."""
+        bid = str(d.get("id") or "")
+        if bid.startswith("beleg:"):
+            bid = bid[len("beleg:"):]
+        if bid:
+            return self._bon(bid)
+        dok = str(d.get("dokument") or "")
+        pid = d.get("paperless_id")
+        pid = int(pid) if str(pid or "").isdigit() else 0
+        return next((b for b in self.bons if (dok and (b["id"] == dok or b.get("dok") == dok))
+                     or (pid and b.get("paperless_id") == pid)), None)
+
+    async def _beleg_dienst(self, d: dict[str, Any]) -> dict[str, Any]:
+        """Dienst ``beleg`` – das Belegformular des peBs Assistenten: holen, speichern, abschliessen, zuruecksetzen,
+        neu_lesen, nicht_zaehlen, kategorie_neu, tags."""
+        aktion = str(d.get("aktion") or "holen")
+        if aktion == "kategorie_neu":
+            erg = logik.kategorie_anlegen(self.sp, d.get("name"))
+            if erg.get("ok"):
+                if erg.get("neu"):
+                    await self._nach_aenderung()
+                erg["listen"] = beleg.listen(self.sp, self.haushalt())
+            return erg
+        if aktion == "tags":
+            if "kategorie" in d:
+                erg = beleg.tags_setzen(self.sp, str(d.get("kategorie") or ""), d.get("tags"))
+                if erg.get("ok"):
+                    await self._nach_aenderung()
+                return erg
+            return {"ok": True, "tags": beleg.tags_regeln(self.sp)}
+        b = self._bon_suchen(d)
+        if b is None:
+            return {"ok": False, "fehler": "Zu diesem Dokument gibt es keinen gelesenen Beleg."}
+        bid = b["id"]
+        if aktion == "holen":
+            return {"ok": True, "beleg": beleg.formular(self.sp, b), "listen": beleg.listen(self.sp, self.haushalt())}
+        jetzt = dt_util.now().isoformat(timespec="seconds")
+        if aktion in ("speichern", "abschliessen"):
+            erg = beleg.speichern(self.sp, b, d.get("werte"), abschliessen=aktion == "abschliessen",
+                                  haushalt=self.haushalt(), zeit=jetzt)
+            if not erg.get("ok"):
+                return erg
+            await self._nach_aenderung()
+            neu = self._bon(bid)
+            f = beleg.formular(self.sp, neu) if neu else None
+            if f and f["zu"]:
+                text = "Gespeichert – der Beleg ist abgeschlossen."
+            elif f and f["offen"]:
+                text = "Gespeichert. Noch offen: " + " ".join(f["offen"][:4])
+            else:
+                text = "Gespeichert."
+            return {"ok": True, "text": text, "beleg": f, "abgeschlossen": bool(f and f["zu"]),
+                    "offen": (f or {}).get("offen") or []}
+        if aktion == "zuruecksetzen":
+            erg = beleg.zuruecksetzen(self.sp, bid)
+        elif aktion == "neu_lesen":
+            if not b.get("paperless_id"):
+                return {"ok": False, "fehler": "Der Beleg liegt nicht in Paperless – Claude kann ihn nicht neu lesen."}
+            beleg.neu_lesen_erlauben(self.sp, bid)
+            return await self._nachlesen(bid, logik.SELBST_LESEN_GRUND, sofort=True)
+        elif aktion == "nicht_zaehlen":
+            erg = logik.bon_aendern(self.sp, bid, {"aus": True})
+        else:
+            return {"ok": False, "fehler": f"Unbekannte Aktion „{aktion}“."}
+        if erg.get("ok"):
+            await self._nach_aenderung()
+            neu = self._bon(bid)
+            erg["beleg"] = beleg.formular(self.sp, neu) if neu else None
+        return erg
 
     # ------------------------------------------------------------ Ausgaben
 
     def offen_anzahl(self) -> int:
-        e = logik.entscheidungen(self.sp, self.bons)
-        return e["anzahl"]
+        # ab 1.14.0: Belege, die noch zu prüfen sind (Formular im peBs Assistenten), und fragliche Doppel
+        return beleg.offen_anzahl(self.sp, self.bons) + len(logik.doppelte_finden(self.sp, self.bons))
 
     def _bon_fuer_karte(self, b: dict[str, Any], mit_positionen: bool) -> dict[str, Any]:
         aus = {k: v for k, v in b.items() if k not in ("positionen", "woerter")}
@@ -307,13 +430,19 @@ class Kern:
         statistik["produkte"] = [p if p["id"] == produkt else {**p, "verlauf": p["verlauf"][-VERLAUF_MAX:]}
                                  for p in self.statistik.get("produkte") or []]
         e = logik.entscheidungen(self.sp, self.bons)
+        belege_offen = beleg.offen_anzahl(self.sp, self.bons)
         return {
             "version": VERSION, "heute": heute, "stand": self.stand, "bons": bons, "positionen_ab": ab,
             "statistik": statistik,
             "kategorien": [{**k, "konto": logik.konto_fuer(k["id"], self.sp),
-                            "konto_standard": KONTO_STANDARD.get(k["id"], "")} for k in KATEGORIEN],
+                            "konto_standard": KONTO_STANDARD.get(k["id"], "")} for k in logik.kategorien_alle(self.sp)],
             "konto_namen": logik.konto_namen_einkauf(self.konto_namen), "haushalt": self.haushalt(),
-            "offen": e["anzahl"], "offen_summe": len(e["summe"]), "offen_kategorie": len(e["kategorie"]),
+            # ab 1.14.0 zählt je Beleg, nicht mehr je Artikel bzw. Summe: geprüft wird im Formular des Assistenten
+            "offen": belege_offen + len(e["doppelt"]), "offen_beleg": belege_offen,
+            "offen_summe": len(e["summe"]), "offen_kategorie": len(e["kategorie"]),
+            "beleg": {bid: {k: x[k] for k in ("zu", "von", "hand") if x.get(k)}
+                      for bid, x in self.sp["beleg"].items()},
+            "tags": beleg.tags_regeln(self.sp),
             # ab 1.2.0: Gruppen gleicher Kassenzettel, der vorgeschlagene zuerst
             "offen_doppelt": len(e["doppelt"]),
             "doppelt": [[b["id"] for b in g] for g in logik.doppelte_finden(self.sp, self.bons)],
@@ -397,6 +526,8 @@ class Kern:
                                          sofort=bool(d.get("sofort")))
         if name == "nachholen":
             return await self._nachholen(sofort=bool(d.get("sofort")))
+        if name == "beleg":
+            return await self._beleg_dienst(d)
         if name == "assistent_offen":
             return self._assistent_offen()
         if name == "assistent_entscheiden":
@@ -481,25 +612,25 @@ class Kern:
     def _assistent_offen(self) -> dict[str, Any]:
         lesen_moeglich = self.hass.services.has_service("pebs_assistent", "werte_lesen")
         e = logik.entscheidungen(self.sp, self.bons, lesen_moeglich=lesen_moeglich)
-        return {"ok": True, "name": NAME, "meldungen": logik.dubletten_meldungen(self.sp, self.bons), "gruppen": [
-            {"key": "kategorie", "titel": "Einkäufe: Kategorie unklar", "icon": "mdi:cart-outline",
-             # ab 1.4.0 in Absätzen (peBs Assistent ab 1.53.1 zeigt jede Zeile als eigenen Punkt)
-             "text": "Artikel von Kassenzetteln, die Claude keiner Kategorie zuordnen konnte. „Dokument anzeigen“ "
-                     "zeigt den Kassenzettel dazu.\n"
-                     "„Kategorie wählen …“ öffnet die Auswahl (der Kassenzettel steht dann gleich darüber). Deine Wahl "
-                     "gilt für alle Käufe dieses Produkts – auch für die Aufteilung der Buchung in peBs Kontoauszüge. "
-                     "„Als Sonstiges lassen“ nimmt den Eintrag aus der Liste, das Produkt bleibt unter Sonstiges.\n"
-                     "Artikel ohne Namen (neu in 1.4): Hat Claude einen Betrag ohne Namen eingetragen – weil eine Zeile "
-                     "nicht zu lesen war oder weil Geld zur Summe fehlte –, entscheidest du einzeln. Vorher liest Claude den Bon einmal von selbst mit den Bildern "
-                     "nach (neu in 1.11). „Noch 1 × …“ "
-                     "zählt den Betrag zu einem Artikel des Bons mit genau diesem Stückpreis (meist eine übersehene "
-                     "Menge wie „2 x“). „Zeile eintragen …“ macht daraus einen eigenen Artikel mit Bezeichnung, "
-                     "Stückzahl und Einzelpreis; mit Namen wird es "
-                     "ein Produkt für den Preisvergleich. „Claude neu lesen lassen“ schickt den Kassenzettel mit den "
-                     "Bildern noch einmal an Claude.\n"
-                     "Zuzählen lässt sich rückgängig machen: in peBs Einkäufe den Bon aufklappen, den Artikel "
-                     "antippen, „Wieder trennen“.",
-             "leer": "Alle Artikel haben eine Kategorie.", "eintraege": e["kategorie"], "verworfen": []},
+        return {"ok": True, "name": NAME, "meldungen": logik.dubletten_meldungen(self.sp, self.bons),
+                "beleg_listen": beleg.listen(self.sp, self.haushalt()), "gruppen": [
+            # ab 1.14.0: ein Formular je Beleg statt einzelner Fragen zu Kategorie, Zeile und Summe
+            {"key": "beleg", "titel": "Einkäufe: Beleg prüfen", "icon": "mdi:receipt-text-edit-outline",
+             "text": "Belege, bei denen Claude nicht alles zuordnen konnte: eine Bezeichnung fehlt, eine Zeile hat keine "
+                     "Zuordnung, die Summe passt nicht oder Claude war unsicher. Was fehlt, steht oben im Formular und "
+                     "ist orange markiert.\n"
+                     "Links bzw. oben siehst du den Beleg, daneben das Formular: Belegdatum, Zahlungsvermerk, Absender, "
+                     "Gesamtsumme, MwSt., Netto und Brutto, darunter jede Zeile mit Stück, Einzelpreis, Gesamtpreis und "
+                     "Bezeichnung. „Gehört zu“ sagt, wo die Zeile in der Einkaufsauswertung zählt: Tippen sucht in der "
+                     "Liste, „… neu anlegen“ legt eine eigene Kategorie an.\n"
+                     "„Speichern“ merkt alles; „Abschließen“ sagt zusätzlich: Ich habe den Beleg verglichen. Fehlt "
+                     "danach nichts mehr, verschwindet der Beleg hier; sonst bleibt er stehen und nennt, was noch fehlt.\n"
+                     "Konnte Claude alles zuordnen, schließt sich ein Beleg von selbst ab und taucht hier nie auf. "
+                     "Ändern kannst du jeden Beleg trotzdem jederzeit: im Dokument unter „Beleg bearbeiten“.\n"
+                     "Erst nach dem Abschließen bekommt das Dokument in Paperless seine Tags (aus den Zuordnungen, "
+                     "z. B. Lotto → „Lotto“) und verlässt dort den Posteingang.",
+             "leer": "Alle Belege sind abgeschlossen.",
+             "eintraege": beleg.eintraege(self.sp, self.bons, ZU_ENTSCHEIDEN_MAX), "verworfen": []},
             {"key": "doppelt", "titel": "Einkäufe: Kassenzettel doppelt?", "icon": "mdi:content-duplicate",
              "text": "Kassenzettel mit gleichem Laden, Tag und Betrag, bei denen nicht sicher ist, ob es derselbe "
                      "Einkauf ist. Beide stehen direkt unter der Frage. Bis du entscheidest, zählen alle. Der "
@@ -508,11 +639,6 @@ class Kern:
                      "Sicher doppelte (neu in 1.8: gleiche Uhrzeit bzw. lauter gleiche Preise) sortiert peBs Einkäufe "
                      "selbst aus – oben unter „Zu tun“ steht dann nur eine Meldung mit „Zurückholen“.",
              "leer": "Kein Kassenzettel doppelt.", "eintraege": e["doppelt"], "verworfen": []},
-            {"key": "summe", "titel": "Einkäufe: Summe stimmt nicht", "icon": "mdi:receipt-text-remove-outline",
-             "text": "Kassenzettel, bei denen die gelesenen Positionen nicht die Summe auf dem Bon ergeben. "
-                     "„Dokument anzeigen“ zeigt den Kassenzettel. Claude kann sie mit den Seitenbildern neu lesen; "
-                     "„So lassen“ nimmt sie aus der Liste (der Rest bleibt in der Kategorie der Buchung).",
-             "leer": "Bei allen Bons stimmt die Summe.", "eintraege": e["summe"], "verworfen": []},
         ]}
 
     async def _assistent_entscheiden(self, d: dict[str, Any]) -> dict[str, Any]:
@@ -520,6 +646,8 @@ class Kern:
         aktion = str(d.get("aktion") or "")
         werte = d.get("werte") or {}
         art, _, kennung = eid.partition(":")
+        if art == "beleg":  # ab 1.14.0: Belegformular (Speichern, Abschließen …)
+            return await self._beleg_dienst({"id": kennung, "aktion": aktion, "werte": werte})
         if str(d.get("gruppe") or "") == "meldung":  # ab 1.8.0: „OK“ bzw. „Zurückholen“ an „war eine Dublette“
             erg = logik.dublette_antwort(self.sp, eid, aktion)
         elif art == "prod":

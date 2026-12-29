@@ -203,3 +203,42 @@ bon_stand:
       example: "[12, 34]"
       selector:
         object:
+
+beleg:
+  fields:
+    aktion:
+      example: holen
+      selector:
+        select:
+          options:
+            - holen
+            - speichern
+            - abschliessen
+            - zuruecksetzen
+            - neu_lesen
+            - nicht_zaehlen
+            - kategorie_neu
+            - tags
+    id:
+      selector:
+        text:
+    dokument:
+      selector:
+        text:
+    paperless_id:
+      selector:
+        number:
+          min: 1
+          mode: box
+    werte:
+      selector:
+        object:
+    name:
+      selector:
+        text:
+    kategorie:
+      selector:
+        text:
+    tags:
+      selector:
+        object:

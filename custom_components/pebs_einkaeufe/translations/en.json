@@ -310,6 +310,44 @@
           "description": "List of document IDs in Paperless."
         }
       }
+    },
+    "beleg": {
+      "name": "Receipt form",
+      "description": "The receipt form of peBs Assistent: get a receipt as a form, save it, complete it, reset it to what Claude read, have it read again, create a category of your own or change the Paperless tags per category.",
+      "fields": {
+        "aktion": {
+          "name": "Action",
+          "description": "holen, speichern, abschliessen, zuruecksetzen, neu_lesen, nicht_zaehlen, kategorie_neu or tags."
+        },
+        "id": {
+          "name": "Receipt",
+          "description": "ID of the receipt in peBs Einkäufe."
+        },
+        "dokument": {
+          "name": "Document",
+          "description": "ID of the document in peBs Assistent (instead of the receipt ID)."
+        },
+        "paperless_id": {
+          "name": "Paperless ID",
+          "description": "ID of the document in Paperless (instead of the receipt ID)."
+        },
+        "werte": {
+          "name": "Values",
+          "description": "The completed form: kopf, zeilen and rest."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name of the new category (action kategorie_neu)."
+        },
+        "kategorie": {
+          "name": "Category",
+          "description": "ID of the category whose tags are changed (action tags)."
+        },
+        "tags": {
+          "name": "Tags",
+          "description": "List of Paperless tags for this category; without the field the default applies again."
+        }
+      }
     }
   }
 }

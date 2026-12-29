@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.13.0";
+  const VERSION = "1.14.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -3418,7 +3418,7 @@
         inhalt = `<div class="fehlertext">Darstellung fehlgeschlagen: ${esc(e.message)}</div>`;
       }
       const st = this._d.stand || {};
-      const zahl = { bons: (this._d.offen_summe || 0) + (this._d.offen_doppelt || 0), produkte: this._d.offen_kategorie || 0 };
+      const zahl = { bons: (this._d.offen_beleg ?? this._d.offen_summe ?? 0) + (this._d.offen_doppelt || 0), produkte: this._d.offen_beleg === undefined ? this._d.offen_kategorie || 0 : 0 };
       PebsFeld.einsetzen(root, `<style>${STIL}</style><ha-card>
         <div class="kopf"><ha-icon icon="mdi:cart-outline"></ha-icon><div class="t">${esc(this._c.titel)}
           <div class="stand">${st.zeit ? pebsStand(st.zeit) : "noch nicht gelesen"}${st.laeuft ? " · wird gelesen …" : ""}</div></div>
@@ -3476,11 +3476,10 @@
         h.push(`<div class="hinweis offen"><ha-icon icon="mdi:content-duplicate"></ha-icon><div><div class="t">${doppelt === 1 ? "Ein Kassenzettel ist" : `${doppelt} Kassenzettel sind`} wohl doppelt da</div>Gleicher Laden, Tag und Betrag – etwa Papierbon und eBon oder zweimal gescannt. Bis du entscheidest, zählen alle.
           <div class="knoepfe"><button class="k haupt" data-aktion="bonFilter|doppelt|tab"><ha-icon icon="mdi:content-duplicate"></ha-icon>Ansehen</button></div></div></div>`);
       }
-      if (this._tab === "uebersicht" && (d.offen || 0) - doppelt > 0) {
-        const teile = [d.offen_summe ? `${d.offen_summe} Bon${d.offen_summe === 1 ? "" : "s"}, deren Summe nicht stimmt` : "",
-          d.offen_kategorie ? `${d.offen_kategorie} Artikel ohne Kategorie` : ""].filter(Boolean);
-        h.push(`<div class="hinweis offen"><ha-icon icon="mdi:help-circle-outline"></ha-icon><div><div class="t">Zu entscheiden: ${esc(teile.join(" · "))}</div>Steht im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ – oder hier bei den Bons bzw. Produkten.
-          <div class="knoepfe"><button class="k" data-aktion="entscheiden|${d.offen_kategorie ? "kategorie" : "summe"}"><ha-icon icon="mdi:robot-outline"></ha-icon>Im Assistenten entscheiden</button>${d.offen_summe ? `<button class="k" data-aktion="bonFilter|summe|tab"><ha-icon icon="mdi:receipt-text-remove-outline"></ha-icon>Bons ansehen</button>` : ""}</div></div></div>`);
+      // ab 1.14.0: geprüft wird je Beleg – im Formular des peBs Assistenten (Grundregel: Eingaben nur noch dort)
+      if (["uebersicht", "bons"].includes(this._tab) && (d.offen_beleg || 0) > 0) {
+        h.push(`<div class="hinweis offen"><ha-icon icon="mdi:receipt-text-edit-outline"></ha-icon><div><div class="t">${d.offen_beleg === 1 ? "Ein Beleg ist" : `${d.offen_beleg} Belege sind`} noch zu prüfen</div>Claude konnte nicht alles zuordnen (Bezeichnung, Zuordnung oder Summe). Im peBs Assistenten steht dafür ein Formular mit dem Beleg daneben – unter „Zu tun“ › „Zu entscheiden“ › „Einkäufe: Beleg prüfen“.
+          <div class="knoepfe"><button class="k haupt" data-aktion="entscheiden|beleg"><ha-icon icon="mdi:robot-outline"></ha-icon>Im Assistenten prüfen</button></div></div></div>`);
       }
       return h.join("");
     }
@@ -3584,6 +3583,8 @@
         doppelt: alle.filter((b) => this._doppelt(b.id)).length,
       };
       const teile = [this._hilfe("bons", "So funktioniert's", [
+        "<b>Belegformular (neu in 1.14):</b> Jeder Beleg ist ein Formular im <b>peBs Assistenten</b> – Belegdatum, Zahlungsvermerk, Absender, Gesamtsumme, MwSt., Netto, Brutto und jede Zeile mit Stück, Einzelpreis, Gesamtpreis, Bezeichnung und wohin sie in der Auswertung gehört (suchen durch Tippen, „neu anlegen“ für eine eigene Kategorie). Kann Claude alles zuordnen, ist der Beleg von selbst abgeschlossen. Sonst steht er dort unter „Zu tun“ › „Zu entscheiden“ › „Einkäufe: Beleg prüfen“ mit dem Foto daneben, bis nichts mehr offen ist. <b>„Beleg bearbeiten“</b> im aufgeklappten Bon springt dorthin – auch bei abgeschlossenen, ändern geht jederzeit. Was du im Formular speicherst, überschreibt Claude nicht mehr (außer du lässt neu lesen).",
+        "<b>Tags in Paperless (neu in 1.14):</b> Erst nach dem Abschließen bekommt der Beleg in Paperless seine Tags – aus den Zuordnungen seiner Zeilen (Lotto → „Lotto“, Tanken → „Auto“ und „Tanken Benzin“, Lebensmittel → „Lebensmittel“ …) – und verlässt dort den Posteingang. Fehlende Tags legt der peBs Assistent an.",
         "Jeder Kassenzettel mit seinen Artikeln. <b>Antippen</b> klappt ihn auf; ein Tipp auf einen Artikel ändert <b>Kategorie</b> und <b>für wen</b> er war – auf Wunsch für alle Käufe dieses Produkts.",
         "<b>Summe prüfen</b>: Ergeben die gelesenen Artikel nicht die Summe auf dem Bon, war wohl eine Zeile unleserlich. „Claude neu lesen lassen“ schickt den Bon mit den Seitenbildern noch einmal an Claude; „Summe so lassen“ nimmt ihn aus der Liste – der Rest bleibt dann in der Kategorie der Buchung.",
         "<b>Artikel ohne Namen</b> (neu in 1.3, erweitert in 1.4): Konnte Claude eine Zeile nicht lesen – oder fehlte beim Lesen Geld zur Summe –, steht der Betrag ohne Namen im Bon, ohne Produkt und nicht im Preisvergleich. Im peBs Assistenten unter „Zu entscheiden“ (oder hier: Artikel antippen) entscheidest du: <b>„Noch 1 × …“</b> zählt den Betrag zu einem Artikel des Bons mit genau diesem Stückpreis – meist hat Claude eine Menge wie „2 x“ übersehen; <b>Name und Kategorie</b> machen daraus einen eigenen Artikel; <b>Claude neu lesen lassen</b> schickt den Kassenzettel mit den Bildern noch einmal an Claude.",
@@ -3752,8 +3753,14 @@
       } else if (b.notiz) {
         teile.push(`<div class="klein" style="margin-top:6px"><ha-icon icon="mdi:note-text-outline" style="--mdc-icon-size:15px"></ha-icon> ${esc(b.notiz)}</div>`);
       }
+      // ab 1.14.0: Stand des Belegs (Formular im peBs Assistenten)
+      const bs = this._d?.beleg?.[b.id];
+      if (this._d?.beleg && !b.aus) {
+        teile.push(`<div class="klein" style="margin-top:6px"><ha-icon icon="${bs?.zu ? "mdi:check-circle-outline" : "mdi:receipt-text-edit-outline"}" style="--mdc-icon-size:15px"></ha-icon> ${bs?.zu ? `Beleg abgeschlossen${bs.von === "claude" ? " – Claude konnte alles zuordnen" : bs.von === "hand" ? " – von dir geprüft" : ""}` : "Beleg noch zu prüfen – im peBs Assistenten unter „Zu entscheiden“"}${bs?.hand ? " · von Hand geändert" : ""}</div>`);
+      }
       // Knöpfe
       const k = [];
+      if (this._d?.beleg && window.pebsAssistent?.oeffnen) k.push(`<button class="k${bs?.zu ? "" : " haupt"}" data-aktion="belegBearbeiten|${esc(b.id)}"><ha-icon icon="mdi:receipt-text-edit-outline"></ha-icon>Beleg bearbeiten</button>`);
       if (b.dok || (b.paperless_id && this._hass?.user?.is_admin)) k.push(`<button class="k" data-aktion="bonAnsehen|${esc(b.id)}"><ha-icon icon="mdi:file-document-outline"></ha-icon>Kassenzettel ansehen</button>`);
       if (b.paperless_id && !this._lesenLaeuft(b.id) && this._hass?.services?.pebs_assistent?.werte_lesen) k.push(`<button class="k" data-aktion="nachlesen|${esc(b.id)}"><ha-icon icon="mdi:image-search-outline"></ha-icon>Claude neu lesen lassen</button>`);
       if (!b.aus && !this._bonStimmt(b)) k.push(`<button class="k" data-aktion="summeOk|${esc(b.id)}|1"><ha-icon icon="mdi:check"></ha-icon>Summe so lassen</button>`);
@@ -4456,6 +4463,20 @@
       const wort = String(bu.name || "").split(/\s+/).find((w) => w.length >= 3) || "";
       const suche = [wort.slice(0, 40), ok(bu.betrag) ? Math.abs(bu.betrag).toFixed(2).replace(".", ",") : ""].filter(Boolean).join(" ");
       navigieren(`${pfad}?pebs_suche=${encodeURIComponent(suche)}`);
+    }
+
+    /* ab 1.14.0: das Belegformular steht nur im peBs Assistenten – offene Belege unter „Zu entscheiden“, abgeschlossene
+       im Dokument unter „Beleg bearbeiten“. */
+    async _a_belegBearbeiten(bid) {
+      const b = this._bon(bid);
+      if (!b) return;
+      const zu = !!this._d?.beleg?.[bid]?.zu;
+      const gemeinsam = { zurueck: location.pathname + location.search, zurueckText: "Zurück zu den Einkäufen", herkunft: "Einkäufe" };
+      const offen = await window.pebsAssistent?.oeffnen?.(this._hass, zu && b.dok
+        ? { ansicht: "dokument", dokument: b.dok, titel: "Beleg bearbeiten", beleg: true, ...gemeinsam }
+        : { ansicht: "entscheiden", ziel: DOMAIN, gruppe: "beleg", ...gemeinsam });
+      if (!offen) this._meldung("Der peBs Assistent ist nicht erreichbar.", true);
+      else if (zu && !b.dok) this._meldung("Dieser Beleg liegt nur in Paperless – ändern lässt er sich hier am Artikel.", true);
     }
 
     async _a_entscheiden(gruppe) {

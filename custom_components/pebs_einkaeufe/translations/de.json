@@ -310,6 +310,44 @@
           "description": "Liste der Kennungen in Paperless."
         }
       }
+    },
+    "beleg": {
+      "name": "Belegformular",
+      "description": "Das Belegformular des peBs Assistenten: einen Beleg als Formular holen, speichern, abschließen, auf Claudes Lesung zurücksetzen, neu lesen lassen, eine eigene Kategorie anlegen oder die Paperless-Tags je Kategorie ändern.",
+      "fields": {
+        "aktion": {
+          "name": "Aktion",
+          "description": "holen, speichern, abschliessen, zuruecksetzen, neu_lesen, nicht_zaehlen, kategorie_neu oder tags."
+        },
+        "id": {
+          "name": "Beleg",
+          "description": "Kennung des Belegs in peBs Einkäufe."
+        },
+        "dokument": {
+          "name": "Dokument",
+          "description": "Kennung des Dokuments im peBs Assistenten (statt der Kennung des Belegs)."
+        },
+        "paperless_id": {
+          "name": "Paperless-Kennung",
+          "description": "Kennung des Dokuments in Paperless (statt der Kennung des Belegs)."
+        },
+        "werte": {
+          "name": "Werte",
+          "description": "Das ausgefüllte Formular: kopf, zeilen und rest."
+        },
+        "name": {
+          "name": "Name",
+          "description": "Name der neuen Kategorie (aktion kategorie_neu)."
+        },
+        "kategorie": {
+          "name": "Kategorie",
+          "description": "Kennung der Kategorie, deren Tags geändert werden (aktion tags)."
+        },
+        "tags": {
+          "name": "Tags",
+          "description": "Liste der Tags in Paperless für diese Kategorie; ohne das Feld gilt wieder der Standard."
+        }
+      }
     }
   }
 }

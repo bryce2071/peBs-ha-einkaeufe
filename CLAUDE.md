@@ -9,7 +9,7 @@
   - `custom_components/pebs_einkaeufe/frontend/pebs-einkaeufe-karte.js` (`VERSION`)
 - Nach dem Push auf `main` legt die Action „Release“ (`.github/workflows/release.yml`) Tag und GitHub-Release mit dieser Nummer an (ohne „v“). Die Commit-Texte seit dem letzten Release werden zu den Release-Notes – deshalb als Betreff „x.y.z: Was ist neu“ und darunter kurz auf Deutsch, was sich ändert.
 - Ohne neue Nummer gibt es kein Release, und der Marketplace in Home Assistant bietet kein Update an. Tags und Releases nicht von Hand anlegen oder verschieben.
-- In Home Assistant installieren: warten, bis GitHub das Release zeigt (`git ls-remote --tags origin`), dann im Marketplace `update_information` und `download` für dieses Repo, danach Home Assistant neu starten.
+- In Home Assistant installieren: warten, bis GitHub das Release zeigt (`git ls-remote --tags origin`), dann im Marketplace `update_information` und `download` für dieses Repo. Den Neustart nicht selbst auslösen, sondern in die Neustart-Zentrale eintragen (`pebs_logs_auswertung.neustart`, Regel des Nutzers seit 29.12.2026).
 
 ## Datenschutz
 
@@ -132,6 +132,47 @@
   reine Kartenbelege neben dem Bon. Neue Kategorien `restaurant`, `eintritt`, `tanken`, `dienstleistung` mit leerem Konto:
   Der Teil bleibt in der Kategorie der Buchung, so zählt nichts doppelt. `DOKUMENTTYP_STANDARD` leer = der Assistent
   durchsucht alle Belegarten (`EINKAUF_DOKUMENTTYPEN`). `MAX_POSITIONEN` 1000, im Assistenten ebenso – gemeinsam ändern.
+
+## Belegformular (ab 1.14.0, mit peBs Assistent ab 1.106.0)
+
+- Wunsch des Nutzers vom 29.12.2026 („eindeutig und endgültig“): jeder Kassenbeleg als Formular, jederzeit von Hand
+  änderbar – Kopf (Belegdatum, Zahlungsvermerk, Absender, Gesamtsumme, MwSt., Netto, Brutto), je Zeile Stück,
+  Einzelpreis, Gesamtpreis, Bezeichnung, daneben wohin es in der Einkaufsauswertung gehört (Auswahl mit Suchen und „Neu
+  anlegen“; kein Paperless-Tag) und ein großes Feld „Nicht für die Auswertung benötigte Textbereiche“. Kann Claude alles
+  zuordnen, schließt sich der Beleg selbst ab; sonst Foto und Formular nebeneinander, bis er abgeschlossen ist.
+- **Grundregel (29.12.2026, alle peBs-Integrationen): Angezeigt, eingegeben und entschieden wird nur im peBs
+  Assistenten.** Diese Karte zeigt nur den Stand, einen Hinweis und „Beleg bearbeiten“ (Sprung). Keine neuen Formulare
+  oder Fragen in dieser Karte bauen.
+- `beleg.py` (ohne Home Assistant): `offen` (was fehlt: Absender, Datum, Summe, Bezeichnung, Zuordnung, „Claude
+  unsicher“), `pflegen` (nach jedem Rechnen: ohne Offenes → `sp["beleg"][bon]["zu"]`, von claude | hand | alt; mit
+  Offenem wieder auf; beim allerersten Lauf gilt Fertiges als „alt“), `formular`/`listen`/`eintrag` (für den
+  Assistenten, Feld `beleg` eines Eintrags der Gruppe „beleg“), `speichern` (prüft alles, bevor sich etwas ändert; der
+  Bon wird ersetzt, Claudes Fassung bleibt in `sp["beleg"][bon]["gelesen"]`; eine geänderte Bezeichnung macht aus der
+  Zeile einen anderen Artikel – Text = Name; Zuordnungen von Hand je Zeile neu aufgebaut, weil die Schlüssel am Text
+  hängen; eine gewählte Kategorie gilt am Produkt, wenn das noch „Sonstiges“ war), `zuruecksetzen`,
+  `neu_lesen_erlauben`, `tags_regeln`/`tags_setzen`/`tags_fuer`, `meldungen`/`gemeldet`.
+- `hand: True` am Beleg = im Formular gespeichert: `kern._belege_uebernehmen` und `_lesen_uebernehmen` überschreiben
+  den Bon dann nicht – erst „Claude neu lesen lassen“ (`neu_lesen_erlauben`) gibt ihn wieder frei.
+- Eine nicht lesbare Zeile gilt als geklärt, sobald sie eine Bezeichnung oder eine von Hand gewählte Kategorie hat.
+  „Sonstiges“ zählt nur als Zuordnung, wenn es jemand gewählt hat – im Formular steht die Auswahl sonst leer.
+- Eigene Kategorien: `sp["kategorien"]` (Kennung `e_…` → name), `logik.kategorie_anlegen`, `kat_ok`,
+  `kategorien_alle` (fest + eigene; Karte, Claude und Formular nehmen diese Liste), `eigene_merken` (Namen für
+  `kategorie_name`, nach dem Laden). Kategorie im Konto: leer (der Teil bleibt in der Kategorie der Buchung).
+- Neue Felder am Bon: `mwst`, `netto`, `brutto`, `vermerk` (`const.VERMERKE`), `rest` – Claude liefert sie ab Assistent
+  1.106.0 (`EINKAUF_ANLEITUNG` dort), `bon_sauber` übernimmt sie. Vermerk bar/karte/gutschein setzt `zahlung` auf die
+  ganze Summe (so findet peBs Kontoauszüge die Buchung bzw. sucht keine).
+- Dienst `beleg` (`kern._beleg_dienst`): holen | speichern | abschliessen | zuruecksetzen | neu_lesen | nicht_zaehlen |
+  kategorie_neu | tags. `assistent_entscheiden` mit `id` „beleg:<Bon>“ reicht dorthin durch.
+- Tags in Paperless setzt der Assistent: `kern._belege_melden` schickt nach jedem Rechnen Geändertes an
+  `pebs_assistent.beleg_stand` ({paperless_id, stand, tags}; „alt“ und nicht mitzählende ohne `tags` → dort ändert sich
+  nichts) und merkt Angekommenes (`gemeldet`). Standard je Kategorie: `const.KATEGORIE_TAGS`, Änderungen des Nutzers in
+  `sp["einstellungen"]["tags"]`.
+- Die früheren Gruppen „kategorie“ und „summe“ von `assistent_offen` gibt es nicht mehr (ein Formular je Beleg);
+  `logik.entscheidungen` und die alten Kennungen `prod:…`/`bon:…` in `assistent_entscheiden` bleiben für die Karte
+  (Zahlen „Summe prüfen“) und ältere Aufrufe.
+- Ändern sich Felder des Formulars oder der Dienste: im Repo peBs-ha-assistent mitziehen (Karte `_belegHtml`,
+  `_belegWerte`; `kern._beleg_stand_dienst`; README „Belegformular in „Zu entscheiden““). Tests: `tests/test_beleg.py`,
+  Browser: `tests/browser_beleg.py` im Repo des Assistenten.
 
 ## Dubletten (Regel für alle peBs-Integrationen, festgelegt am 27.12.2026)
 

@@ -72,10 +72,40 @@ mehr mitzählen (gemerkt als `doppelt_von`) – damit fallen sie auch aus der Au
 und aus peBs Kostenaufstellung. **Verschiedene Einkäufe** merkt sich das Paar; dann fragt keiner mehr. Bis zur
 Entscheidung zählen alle; „Wieder mitzählen“ hebt ein Behalten auf.
 
+## Belegformular (ab 1.14.0)
+
+Jeder Beleg ist ein Formular, das sich jederzeit von Hand ändern lässt – angezeigt und ausgefüllt wird es **nur im peBs
+Assistenten** (ab 1.106.0), hier liegen Regeln und Werte:
+
+- **Kopf**: Belegdatum, Uhrzeit, Absender, Zahlungsvermerk (bezahlt, bar bezahlt, mit Karte bezahlt, mit Gutschein
+  bezahlt, teils/teils, noch nicht bezahlt, nicht zu erkennen), Gesamtsumme, MwSt., Netto, Brutto.
+- **Zeilen**: Stück, Einzelpreis, Gesamtpreis, Bezeichnung, „Gehört zu“ (Kategorie der Auswertung – in der Liste suchen
+  durch Tippen, „… neu anlegen“ legt eine **eigene Kategorie** an) und „Für“ (Familie oder Person). Zeilen lassen sich
+  hinzufügen und löschen.
+- **Nicht für die Auswertung benötigte Textbereiche**: alles Übrige vom Beleg (Fußtexte usw.), nur zum Nachlesen.
+- **Von selbst abgeschlossen**: Kann Claude alles zuordnen (Absender, Datum, Summe stimmt, jede Zeile hat Bezeichnung
+  und Zuordnung, Claude war nicht unsicher), ist der Beleg abgeschlossen und taucht nirgends als Frage auf.
+- **Sonst** steht er im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ › „Einkäufe: Beleg prüfen“ – Beleg und
+  Formular nebeneinander. „Speichern“ merkt alles, „Abschließen“ sagt zusätzlich „verglichen“. Ist danach etwas offen,
+  bleibt der Beleg stehen, bis er abgeschlossen ist. Vorher liest Claude nicht lesbare Bons einmal von selbst mit den
+  Bildern nach (ab 1.11.0).
+- **Jederzeit ändern**: „Beleg bearbeiten“ im aufgeklappten Bon (springt in den Assistenten) bzw. dort im Dokument.
+  Was im Formular gespeichert wurde, überschreibt Claude nicht mehr; „Claude neu lesen lassen“ ersetzt es bewusst,
+  „Zurück auf Claudes Lesung“ holt die Fassung von vor dem ersten Speichern zurück.
+- **Tags in Paperless**: Nach dem Abschließen meldet die Integration dem Assistenten (`pebs_assistent.beleg_stand`) die
+  Tags aus den Kategorien des Belegs – Standard in `const.KATEGORIE_TAGS` (Lebensmittel-Kategorien → „Lebensmittel“,
+  Lotto → „Lotto“, Tanken → „Auto“ und „Tanken Benzin“ …, eigene Kategorien → ihr Name, nur „Sonstiges“ → „Einkauf“),
+  je Kategorie änderbar mit dem Dienst `beleg` (`aktion: tags`, `kategorie`, `tags`). Der Assistent setzt sie; erst
+  dann verlässt das Dokument den Posteingang von Paperless. Belege, die schon vor 1.14.0 fertig waren, behalten ihre
+  Tags.
+
+Das Formular ersetzt die früheren Einzelfragen „Kategorie unklar“ und „Summe stimmt nicht“ unter „Zu entscheiden“.
+
 ## Zu entscheiden
 
 Im peBs Assistenten unter „Zu tun“ › „Zu entscheiden“ (Dienste `assistent_offen`, `assistent_entscheiden`):
 
+- **Beleg prüfen** (ab 1.14.0): das Belegformular, siehe oben. Bis 1.13.0 standen dafür einzeln:
 - **Kategorie unklar**: Artikel, die Claude keiner Kategorie zuordnen konnte – „Kategorie wählen …“ (gilt für alle
   Käufe des Produkts) oder „Als Sonstiges lassen“. Die Auswahl beginnt ab 1.4.0 mit „– bitte wählen –“.
 - **Summe stimmt nicht**: „Claude mit Bildern neu lesen lassen“, „So lassen“ oder „Bon nicht mitzählen“.
@@ -147,6 +177,7 @@ tab: uebersicht      # optional: uebersicht, bons, produkte, vergleich, kategori
 | `bon` | `id` und `aus`, `summe_ok`, `notiz`, `fuer` („*“ = automatisch) |
 | `doppelt` | ab 1.2.0: gleiche Kassenzettel – `ids` (Liste) und `aktion` `behalten` (mit `behalten` = Kennung, die anderen zählen nicht mehr mit) oder `verschieden` |
 | `konto_zuordnung` | `kategorie`, `konto` (leer = Standard) |
+| `beleg` | ab 1.14.0, Belegformular des peBs Assistenten: `aktion` `holen` (Formular und Auswahllisten zu `id`, `dokument` oder `paperless_id`), `speichern`/`abschliessen` (`werte` = {kopf, zeilen, rest}), `zuruecksetzen`, `neu_lesen`, `nicht_zaehlen`, `kategorie_neu` (`name`), `tags` (alle Regeln; mit `kategorie` und `tags` ändern, ohne `tags` wieder Standard) |
 | `nachlesen` | Bon von Claude neu lesen lassen (`id`, optional `grund`, `sofort`) |
 | `nachholen` | ältere Kassenzettel aus Paperless an Claude geben (`sofort`) |
 | `assistent_offen`, `assistent_entscheiden` | „Zu entscheiden“ im peBs Assistenten |

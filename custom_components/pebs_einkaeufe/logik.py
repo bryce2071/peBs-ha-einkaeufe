@@ -30,6 +30,8 @@ from .const import (
     INHALT_EINHEITEN,
     KATEGORIE_IDS,
     KATEGORIEN,
+    REST_MAX,
+    VERMERK_IDS,
     KONTO_HAUPT_EINKAUF,
     KONTO_STANDARD,
     KONTO_UNTER_NICHT, LOTTO_NAME,
@@ -207,6 +209,14 @@ def _einheit(wert: Any, erlaubt: tuple[str, ...]) -> str:
     return s if s in erlaubt else ""
 
 
+_EIGEN_ID = re.compile(r"e_[a-z0-9_]{1,40}")
+
+
+def kat_ok(kid: Any, sp: dict[str, Any] | None = None) -> bool:
+    """Gibt es die Kategorie – fest (const.KATEGORIEN) oder von dir angelegt (sp["kategorien"], ab 1.14.0)?"""
+    return kid in KATEGORIE_IDS or (isinstance(kid, str) and kid in ((sp or {}).get("kategorien") or {}))
+
+
 def position_sauber(roh: Any, nr: int) -> dict[str, Any] | None:
     """Eine Position des Bons – None, wenn sie nichts kostet und keinen Text hat."""
     if not isinstance(roh, dict):
@@ -237,7 +247,9 @@ def position_sauber(roh: Any, nr: int) -> dict[str, Any] | None:
     p: dict[str, Any] = {
         "nr": nr, "text": text or name, "name": name, "sorte": txt(roh.get("sorte"), 60), "menge": round(menge, 3),
         "einheit": einheit, "preis": r2(preis), "typ": typ,
-        "kategorie": kategorie if kategorie in KATEGORIE_IDS else ("pfand" if typ == "pfand" else ""),
+        # eigene Kategorien („e_…“, ab 1.14.0) prüft bon_aufbereiten – hier fehlt der Speicher
+        "kategorie": kategorie if kategorie in KATEGORIE_IDS or _EIGEN_ID.fullmatch(kategorie) else
+        ("pfand" if typ == "pfand" else ""),
         "konto": txt(roh.get("konto"), 80), "fuer": txt(roh.get("fuer"), 60),
     }
     if inhalt:
@@ -290,6 +302,17 @@ def bon_sauber(roh: Any) -> tuple[dict[str, Any] | None, list[str]]:
         "positionen": positionen, "sicherheit": sicherheit if sicherheit in ("hoch", "mittel", "niedrig") else "mittel",
         "hinweis": txt(roh.get("hinweis"), 300),
     }
+    # ab 1.14.0 (Belegformular): MwSt., Netto, Brutto, Zahlungsvermerk und der Text, den die Auswertung nicht braucht
+    for feld in ("mwst", "netto", "brutto"):
+        x = zahl(roh.get(feld))
+        if x is not None and abs(x) < 1_000_000:
+            bon[feld] = r2(x)
+    vermerk = norm(roh.get("vermerk")).replace(" ", "_")
+    if vermerk in VERMERK_IDS:
+        bon["vermerk"] = vermerk
+    rest = str(roh.get("rest") or "").strip()[:REST_MAX]
+    if rest:
+        bon["rest"] = rest
     if not bon["haendler"]:
         hinweise.append("Laden fehlt.")
     return bon, hinweise
@@ -307,7 +330,9 @@ def summe_pruefen(bon: dict[str, Any], hand: dict[str, Any] | None = None) -> di
 
 def speicher_leer() -> dict[str, Any]:
     return {"bons": {}, "hand": {}, "produkte": {}, "zuordnungen": {}, "kat_konto": {}, "einstellungen": {},
-            "nachholen": {}, "lesen": {}, "buchungen": {}, "entschieden": {}, "verschieden": {}}
+            "nachholen": {}, "lesen": {}, "buchungen": {}, "entschieden": {}, "verschieden": {},
+            # ab 1.14.0: eigene Kategorien und der Stand je Beleg (Belegformular im peBs Assistenten, beleg.py)
+            "kategorien": {}, "beleg": {}}
 
 
 def speicher_sauber(roh: Any) -> dict[str, Any]:
@@ -585,13 +610,13 @@ def bon_aufbereiten(bon_id: str, sp: dict[str, Any], *, konto_namen: list[str] |
                 q["inhalt"], q["inhalt_einheit"] = prod["inhalt"], prod.get("inhalt_einheit") or ""
         # Kategorie: von dir an der Position › von dir am Produkt (gilt für alle Käufe) › am Produkt (zuerst von
         # Claude, damit dasselbe Produkt immer gleich zählt) › von Claude › Sonstiges
-        if h.get("kategorie") in KATEGORIE_IDS:
+        if kat_ok(h.get("kategorie"), sp):
             q["kategorie"], q["kategorie_von"] = h["kategorie"], "hand"
-        elif prod.get("kategorie") in KATEGORIE_IDS and prod.get("kategorie_hand"):
+        elif kat_ok(prod.get("kategorie"), sp) and prod.get("kategorie_hand"):
             q["kategorie"], q["kategorie_von"] = prod["kategorie"], "produkt_hand"
-        elif prod.get("kategorie") in KATEGORIE_IDS and prod["kategorie"] != "sonstiges":
+        elif kat_ok(prod.get("kategorie"), sp) and prod["kategorie"] != "sonstiges":
             q["kategorie"], q["kategorie_von"] = prod["kategorie"], "produkt"
-        elif p.get("kategorie") in KATEGORIE_IDS:
+        elif kat_ok(p.get("kategorie"), sp):
             q["kategorie_von"] = "claude"
             if p["kategorie"] == "sonstiges" and p["typ"] == "ware" and \
                     re.search(LOTTO_NAME, f"{p.get('text') or ''} {q.get('name') or ''}", re.IGNORECASE):
@@ -694,6 +719,9 @@ def bon_aufbereiten(bon_id: str, sp: dict[str, Any], *, konto_namen: list[str] |
         "personen": {k: r2(v) for k, v in je_person.items()},
         "woerter": haendler_woerter(bon.get("haendler"), hk),
         "buchung": sp["buchungen"].get(bon_id) or None,
+        # ab 1.14.0: Kopf des Belegformulars
+        "mwst": bon.get("mwst"), "netto_summe": bon.get("netto"), "brutto": bon.get("brutto"),
+        "vermerk": bon.get("vermerk") or "", "rest": bon.get("rest") or "",
     }
 
 
@@ -978,8 +1006,49 @@ def auswerten(sp: dict[str, Any], bons: list[dict[str, Any]], heute: str) -> dic
 
 # ---------------------------------------------------------------- Zu entscheiden (im peBs Assistent)
 
+_EIGENE: dict[str, str] = {}  # Namen deiner eigenen Kategorien (ab 1.14.0) – gesetzt von eigene_merken
+
+
+def eigene_merken(sp: dict[str, Any]) -> None:
+    """Namen der eigenen Kategorien für kategorie_name bereitlegen (nach dem Laden und nach jeder Änderung)."""
+    _EIGENE.clear()
+    _EIGENE.update({k: str(v.get("name") or k) for k, v in (sp.get("kategorien") or {}).items()})
+
+
 def kategorie_name(kid: str) -> str:
-    return next((k["name"] for k in KATEGORIEN if k["id"] == kid), kid or "–")
+    return next((k["name"] for k in KATEGORIEN if k["id"] == kid), _EIGENE.get(kid) or kid or "–")
+
+
+def kategorien_alle(sp: dict[str, Any]) -> list[dict[str, Any]]:
+    """Feste Kategorien und deine eigenen (vor „Pfand“ und „Sonstiges“) – für Karte, Formular und Claude."""
+    eigene = [{"id": k, "name": str(v.get("name") or k), "icon": "mdi:shape-plus-outline", "bereich": "sonstiges",
+               "beispiele": str(v.get("beispiele") or ""), "eigen": True}
+              for k, v in sorted((sp.get("kategorien") or {}).items(), key=lambda x: norm(x[1].get("name")))]
+    fest = [dict(k) for k in KATEGORIEN]
+    return [k for k in fest if k["id"] not in ("pfand", "sonstiges")] + eigene + \
+        [k for k in fest if k["id"] in ("pfand", "sonstiges")]
+
+
+def kategorie_anlegen(sp: dict[str, Any], name: Any) -> dict[str, Any]:
+    """Ab 1.14.0: eine eigene Kategorie anlegen (im Belegformular: „Neu anlegen“). Gibt es den Namen schon – fest oder
+    eigen –, kommt diese zurück."""
+    name = txt(name, 40)
+    if len(name) < 2:
+        return {"ok": False, "fehler": "Bitte einen Namen für die neue Kategorie eintragen."}
+    for k in kategorien_alle(sp):
+        if norm(k["name"]) == norm(name):
+            return {"ok": True, "id": k["id"], "name": k["name"], "neu": False}
+    if len(sp.setdefault("kategorien", {})) >= 200:
+        return {"ok": False, "fehler": "Zu viele eigene Kategorien."}
+    basis = "e_" + (schluessel(name, 30).replace(" ", "_").replace("-", "_") or "x")
+    basis = re.sub(r"[^a-z0-9_]", "", basis)[:36] or "e_x"
+    kid, n = basis, 1
+    while kid in sp["kategorien"]:
+        n += 1
+        kid = f"{basis}_{n}"
+    sp["kategorien"][kid] = {"name": name}
+    eigene_merken(sp)
+    return {"ok": True, "id": kid, "name": name, "neu": True}
 
 
 def _kategorie_optionen(leer: bool = False) -> list[dict[str, str]]:
@@ -1407,7 +1476,7 @@ def position_aendern(sp: dict[str, Any], bon_id: str, key: str, *, kategorie: st
     pid = _pos_produkt(sp, hk, p, h)
     texte = []
     if kategorie is not None:
-        if kategorie and kategorie not in KATEGORIE_IDS:
+        if kategorie and not kat_ok(kategorie, sp):
             return {"ok": False, "fehler": "Unbekannte Kategorie."}
         if alle and pid and kategorie:
             prod = sp["produkte"][pid]
@@ -1471,7 +1540,7 @@ def position_benennen(sp: dict[str, Any], bon_id: str, key: str, name: Any, kate
     name = txt(name, 80)
     if not name:
         return {"ok": False, "fehler": "Bitte einen Namen eintippen."}
-    if kategorie not in KATEGORIE_IDS:
+    if not kat_ok(kategorie, sp):
         return {"ok": False, "fehler": "Unbekannte Kategorie."}
     bon = sp["bons"].get(bon_id)
     if not bon:
@@ -1669,7 +1738,7 @@ def produkt_aendern(sp: dict[str, Any], pid: str, werte: dict[str, Any]) -> dict
     if "sorte" in werte:
         prod["sorte"] = txt(werte["sorte"], 60)
     if "kategorie" in werte:
-        if werte["kategorie"] not in KATEGORIE_IDS:
+        if not kat_ok(werte["kategorie"], sp):
             return {"ok": False, "fehler": "Unbekannte Kategorie."}
         prod["kategorie"], prod["kategorie_hand"] = werte["kategorie"], True
     if "konto" in werte:
@@ -1697,7 +1766,7 @@ def produkt_aendern(sp: dict[str, Any], pid: str, werte: dict[str, Any]) -> dict
 
 
 def kat_konto_setzen(sp: dict[str, Any], kategorie: str, konto: str | None) -> dict[str, Any]:
-    if kategorie not in KATEGORIE_IDS:
+    if not kat_ok(kategorie, sp):
         return {"ok": False, "fehler": "Unbekannte Kategorie."}
     konto = txt(konto, 80)
     if konto and "/" not in konto:
@@ -1715,7 +1784,7 @@ def kategorien_fuer_claude(sp: dict[str, Any], konto_namen: list[str]) -> dict[s
     die für einzelne Artikel genauer passen dürfen."""
     return {
         "kategorien": [{"id": k["id"], "name": k["name"], "beispiele": k["beispiele"],
-                        "konto": konto_fuer(k["id"], sp)} for k in KATEGORIEN],
+                        "konto": konto_fuer(k["id"], sp)} for k in kategorien_alle(sp)],
         "konto": konto_namen_einkauf(konto_namen),
     }
 

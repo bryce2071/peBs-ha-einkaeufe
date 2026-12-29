@@ -51,6 +51,15 @@ def _kern(welt: Welt) -> Kern:
     return Kern(welt.hass, ha_attrappe.ConfigEntry(welt.hass))
 
 
+def _alt(kern: Kern, key: str) -> dict:
+    """Die einzelnen Fragen zu Kategorie und Summe (bis 1.13.0 eigene Gruppen unter „Zu entscheiden“) – seit 1.14.0
+    steht dafür je Beleg ein Formular in der Gruppe „beleg“; die Antworten darauf nimmt assistent_entscheiden weiter."""
+    from custom_components.pebs_einkaeufe import logik
+
+    lesen = kern.hass.services.has_service("pebs_assistent", "werte_lesen")
+    return {"eintraege": logik.entscheidungen(kern.sp, kern.bons, lesen_moeglich=lesen)[key]}
+
+
 def test_bons_holen_rechnen_und_kontoauszuege():
     async def ablauf():
         welt = Welt()
@@ -101,7 +110,7 @@ def test_neu_lesen_und_nachholen():
         kern.sp["lesen"]["d1"] = {"status": "gescheitert"}  # von selbst hat es nicht geklappt
         await kern.aktualisieren("test")
         offen = await kern.async_dienst("assistent_offen", {})
-        summe = next(g for g in offen["gruppen"] if g["key"] == "summe")
+        summe = _alt(kern, "summe")
         assert [e["id"] for e in summe["eintraege"]] == ["bon:d1"]
         erg = await kern.async_dienst("assistent_entscheiden", {"gruppe": "summe", "id": "bon:d1",
                                                                 "aktion": "neu_lesen"})
@@ -110,7 +119,7 @@ def test_neu_lesen_und_nachholen():
         assert auftrag["art"] == "einkauf" and auftrag["schluessel"] == "d1" and auftrag["paperless_id"] == 100
         # solange der Auftrag läuft, steht der Bon nicht mehr unter „Zu entscheiden“
         offen = await kern.async_dienst("assistent_offen", {})
-        assert not next(g for g in offen["gruppen"] if g["key"] == "summe")["eintraege"]
+        assert not _alt(kern, "summe")["eintraege"]
         # Claude hat den Bon mit Bildern gelesen – jetzt vollständig
         welt.lesen = [{"schluessel": "d1", "auftrag": "q1", "status": "beantwortet", "paperless_id": 100,
                        "beantwortet": "2026-12-17T19:40:00+01:00", "einkauf": copy.deepcopy(BON_A),
@@ -148,14 +157,14 @@ def test_dienste_aendern_und_entscheiden():
         await kern.async_laden()
         await kern.aktualisieren("test")
         offen = await kern.async_dienst("assistent_offen", {})
-        kat = next(g for g in offen["gruppen"] if g["key"] == "kategorie")["eintraege"]
+        kat = _alt(kern, "kategorie")["eintraege"]
         assert len(kat) == 1 and kat[0]["felder"][0]["typ"] == "auswahl"
         erg = await kern.async_dienst("assistent_entscheiden", {"gruppe": "kategorie", "id": kat[0]["id"],
                                                                 "aktion": "kategorie",
                                                                 "werte": {"kategorie": "haushalt"}})
         assert erg["ok"], erg
         offen = await kern.async_dienst("assistent_offen", {})
-        assert not next(g for g in offen["gruppen"] if g["key"] == "kategorie")["eintraege"]
+        assert not _alt(kern, "kategorie")["eintraege"]
         b2 = next(b for b in kern.daten()["bons"] if b["id"] == "d2")
         xy = next(q for q in b2["positionen"] if q["text"] == "XY SPEZIAL")
         assert xy["kategorie"] == "haushalt"
@@ -213,8 +222,9 @@ def test_unlesbare_zeile_benennen():
         kern.sp["lesen"]["d7"] = {"status": "beantwortet"}  # die Bilder hat Claude schon nachgelesen
         await kern.aktualisieren("test")
         offen = await kern.async_dienst("assistent_offen", {})
-        kat = next(g for g in offen["gruppen"] if g["key"] == "kategorie")
-        assert "Dokument anzeigen" in kat["text"]
+        kat = _alt(kern, "kategorie")
+        gruppe = next(g for g in offen["gruppen"] if g["key"] == "beleg")  # ab 1.14.0: ein Formular je Beleg
+        assert "Formular" in gruppe["text"] and "beleg:d7" in [x["id"] for x in gruppe["eintraege"]]
         e = next(x for x in kat["eintraege"] if x["id"].startswith("prod:d7:"))
         assert e["paperless_id"] == 107 and e["dokument"] == "d7"
         assert [f["key"] for f in e["felder"]] == ["name", "menge", "einzelpreis", "kategorie"]
@@ -224,7 +234,7 @@ def test_unlesbare_zeile_benennen():
                                                                           "name": "Gurken"}})
         assert erg["ok"] and "Gurken" in erg["text"], erg
         offen = await kern.async_dienst("assistent_offen", {})
-        kat = next(g for g in offen["gruppen"] if g["key"] == "kategorie")["eintraege"]
+        kat = _alt(kern, "kategorie")["eintraege"]
         assert not [x for x in kat if x["id"].startswith("prod:d7:")]
         b7 = next(b for b in kern.daten()["bons"] if b["id"] == "d7")
         assert [q["name"] for q in b7["positionen"]] == ["Bananen", "Gurken"]
@@ -253,11 +263,10 @@ def test_zeile_ohne_namen_zuzaehlen_und_neu_lesen():
 
         async def eintrag():
             offen = await kern.async_dienst("assistent_offen", {})
-            kat = next(g for g in offen["gruppen"] if g["key"] == "kategorie")
+            kat = _alt(kern, "kategorie")
             return kat, next((x for x in kat["eintraege"] if x["id"].startswith("prod:d7:")), None)
 
         kat, e = await eintrag()
-        assert "\n" in kat["text"] and "Noch 1 × …" in kat["text"]
         assert [a["key"] for a in e["aktionen"]] == ["dazu:fruchtgummi#1", "kategorie", "neu_lesen", "so_lassen"]
         erg = await kern.async_dienst("assistent_entscheiden", {"gruppe": "kategorie", "id": e["id"],
                                                                 "aktion": "dazu:fruchtgummi#1"})
@@ -363,7 +372,7 @@ def test_selbst_mit_bildern_nachlesen():
 
         async def eintrag():
             offen = await kern.async_dienst("assistent_offen", {})
-            kat = next(g for g in offen["gruppen"] if g["key"] == "kategorie")["eintraege"]
+            kat = _alt(kern, "kategorie")["eintraege"]
             return next((x for x in kat if x["id"].startswith("prod:d7:")), None)
 
         assert await eintrag() is None
