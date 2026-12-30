@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.15.1";
+  const VERSION = "1.16.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -1240,6 +1240,57 @@
       });
     }
   }
+
+  // ------------------------------------------------------------------ Auswahllisten von A bis Z (gleich in allen peBs-Karten)
+  // Regel des Nutzers (30.12.2026): Auswahllisten sind alphabetisch von A bis Z sortiert – deutsch, Groß/klein egal, Umlaute
+  // beim Grundbuchstaben, Zahlen nach ihrem Wert. Sortiert werden alle <datalist> (Vorschläge beim Tippen) und jedes
+  // <select> mit dem Attribut data-pebs-az. Oben bleiben Einträge mit leerem Wert („alle“, „automatisch“, „bitte wählen“),
+  // unten Einträge zum Neuanlegen (Wert beginnt mit „+“ oder „__“, oder ist „-“). Die Auswahl bleibt erhalten. Kein
+  // data-pebs-az bekommen Listen mit eigener Reihenfolge: Zeiträume, Jahre, Sortierung, Zustand, Einheiten, Stufen.
+  // Eine <datalist> mit eigener Reihenfolge bekommt data-pebs-az="aus".
+  // Einbinden: PebsAz.anbinden(shadowRoot) – auch für Fenster mit eigener Wurzel; mehrfaches Anbinden schadet nicht.
+  class PebsAz {
+    static vergleich(a, b) {
+      return String(a ?? "").localeCompare(String(b ?? ""), "de", { sensitivity: "base", numeric: true });
+    }
+
+    static ordnen(wurzel) {
+      for (const liste of wurzel.querySelectorAll("select[data-pebs-az], datalist")) {
+        if (liste.getAttribute("data-pebs-az") === "aus") continue;
+        const wahl = liste.tagName === "SELECT";
+        const vorher = wahl ? liste.value : null;
+        let bewegt = false;
+        for (const eltern of [liste, ...liste.querySelectorAll("optgroup")]) {
+          const alt = [...eltern.children].filter((o) => o.tagName === "OPTION");
+          if (alt.length < 2) continue;
+          const neu = alt.map((o, i) => {
+            const wert = o.hasAttribute("value") ? o.getAttribute("value") : o.textContent.trim();
+            const rang = !wahl ? 1 : wert === "" ? 0 : /^(\+|__)|^-$/.test(wert) ? 2 : 1;
+            return { o, i, rang, text: (wahl ? o.textContent : wert || o.textContent).trim() };
+          }).sort((a, b) => a.rang - b.rang || (a.rang === 1 ? PebsAz.vergleich(a.text, b.text) : 0) || a.i - b.i).map((x) => x.o);
+          if (neu.every((o, i) => o === alt[i])) continue;
+          const platz = alt.map((o) => { const p = document.createComment(""); eltern.replaceChild(p, o); return p; });
+          platz.forEach((p, i) => eltern.replaceChild(neu[i], p));
+          bewegt = true;
+        }
+        if (bewegt && wahl && liste.value !== vorher) liste.value = vorher;
+      }
+    }
+
+    static anbinden(wurzel) {
+      if (!wurzel || PebsAz.gebunden.has(wurzel) || typeof MutationObserver === "undefined") return;
+      PebsAz.gebunden.add(wurzel);
+      const beobachter = new MutationObserver(() => lauf());
+      const lauf = () => {
+        beobachter.disconnect(); // das eigene Umsortieren nicht wieder beobachten
+        try { PebsAz.ordnen(wurzel); } catch (_e) { /* eine Liste, die sich nicht sortieren lässt, bleibt, wie sie ist */ }
+        beobachter.observe(wurzel, { childList: true, subtree: true });
+      };
+      lauf();
+    }
+  }
+  PebsAz.gebunden = new WeakSet();
+  // ------------------------------------------------------------------ Ende „Auswahllisten von A bis Z“
 
   // ------------------------------------------------------------------ ✕ zum Leeren (gleich in allen peBs-Karten)
   // Jedes Eingabe- und Suchfeld (Text, Zahl, Suche, E-Mail, Telefon, Passwort, mehrzeilig) zeigt rechts ein ✕, sobald etwas
@@ -2965,6 +3016,7 @@
       PebsPosition.anbinden(this.shadowRoot); // Angetipptes bleibt beim Neuzeichnen an seiner Stelle
       this._mk = new PebsMarkieren(this.shadowRoot, { tips: ".tip" });
       PebsLeeren.anbinden(this.shadowRoot); // ✕ zum Leeren in allen Eingabe- und Suchfeldern
+      PebsAz.anbinden(this.shadowRoot); // Auswahllisten von A bis Z
       PebsAktualisieren.anbinden(this.shadowRoot); // animierter Aktualisieren-Knopf
       this._tab = "uebersicht";
       this._zeitraum = "monat";
@@ -3593,6 +3645,7 @@
         "<b>Buchung</b>: peBs Kontoauszüge findet die Kartenzahlung zum Bon (gleicher Betrag, bis 7 Tage später) und teilt sie nach den Kategorien der Artikel auf. „Im Konto“ zeigt, wie. Bar Bezahltes hat keine Buchung – es zählt hier trotzdem mit.",
         "<b>Nicht mitzählen</b> nimmt einen Bon aus allen Auswertungen und aus der Aufteilung der Buchung (z. B. ein Bon, der doppelt gescannt wurde).",
         "<b>Doppelt?</b> (neu in 1.2): Haben zwei Kassenzettel denselben Laden, Tag und Betrag (bei Uhrzeit höchstens 15 Minuten auseinander), ist es wohl derselbe Einkauf – etwa Papierbon und eBon aus der App oder zweimal gescannt. Sie stehen unter „Doppelt?“ und im peBs Assistenten unter „Zu entscheiden“. Im aufgeklappten Bon wählst du: <b>diesen behalten</b> (die anderen zählen nicht mehr mit – auch nicht in der Aufteilung der Buchung und in der Kostenaufstellung) oder <b>verschiedene Einkäufe</b> (dann fragt keiner mehr). Bis dahin zählen alle.",
+        "<b>Auswahllisten von A bis Z (neu in 1.16):</b> Auswahllisten mit Namen – zum Beispiel Personen, Kategorien, Konten oder Gruppen – sind alphabetisch sortiert, ebenso die Vorschläge, die beim Tippen in einem Feld erscheinen. Umlaute stehen bei ihrem Grundbuchstaben (Ä bei A), Groß- und Kleinschreibung spielt keine Rolle. Einträge wie „alle“, „automatisch“ oder „bitte wählen“ bleiben oben, ein Eintrag zum Neuanlegen bleibt unten. Listen mit eigener Reihenfolge – Zeiträume, Jahre, Sortierung, Zustand, Einheiten – bleiben, wie sie sind.",
         "<b>✕ zum Leeren:</b> Steht in einem Such- oder Eingabefeld etwas, zeigt es rechts ein ✕ – in Suchfeldern immer, in den anderen Feldern, während du darin schreibst (am Rechner auch beim Darüberfahren). Ein Tipp darauf leert das Feld; ein Suchfeld leert sich, ohne dass die Tastatur aufgeht. Strg+Z holt den Text gleich danach zurück. Datum und Uhrzeit haben kein ✕.",
       ])];
       teile.push(`<div class="leiste"><div class="suche"><input type="search" data-suche="bons" placeholder="Laden, Datum, Betrag, Artikel …" value="${esc(this._suche.bons)}" aria-label="Kassenzettel suchen"></div></div>
@@ -3871,7 +3924,7 @@
         "Die Kategorie eines Produkts gilt für alle seine Käufe; „Kategorie im Konto“ legt fest, wie peBs Kontoauszüge die Buchung aufteilt.",
       ])];
       teile.push(`<div class="leiste"><div class="suche"><input type="search" data-suche="produkte" placeholder="Produkt, Sorte, Laden …" value="${esc(this._suche.produkte)}" aria-label="Produkte suchen"></div>
-        <select class="klein" data-pkat aria-label="Kategorie"><option value="">Alle Kategorien</option>${this._kats().map((k) => `<option value="${k.id}" ${this._produktKat === k.id ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select></div>
+        <select data-pebs-az class="klein" data-pkat aria-label="Kategorie"><option value="">Alle Kategorien</option>${this._kats().map((k) => `<option value="${k.id}" ${this._produktKat === k.id ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select></div>
         <div class="leiste"><div class="chips">${[["ausgaben", "Ausgaben 12 M"], ["haeufig", "Häufig"], ["teurer", "Teurer geworden"], ["neu", "Zuletzt gekauft"], ["name", "A–Z"]].map(([k, n]) => `<button class="${this._produktSort === k ? "an" : ""}" data-aktion="produktSort|${k}">${n}</button>`).join("")}</div></div>`);
       const liste = this._produkteGefiltert();
       if (!liste.length) {
@@ -3943,11 +3996,11 @@
         <div class="feld">
           <label><span>Name</span><input type="text" data-f="name" maxlength="80" value="${esc(w.name)}"></label>
           <label><span>Sorte (für den Preisvergleich)</span><input type="text" data-f="sorte" maxlength="60" value="${esc(w.sorte)}" placeholder="z. B. H-Milch 3,5 %"></label>
-          <label><span>Kategorie</span><select data-f="kategorie">${this._kats().filter((k) => k.id !== "pfand").map((k) => `<option value="${k.id}" ${w.kategorie === k.id ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select></label>
+          <label><span>Kategorie</span><select data-pebs-az data-f="kategorie">${this._kats().filter((k) => k.id !== "pfand").map((k) => `<option value="${k.id}" ${w.kategorie === k.id ? "selected" : ""}>${esc(k.name)}</option>`).join("")}</select></label>
           <label><span>Kategorie im Konto (leer = wie die Kategorie)</span><input type="text" list="pebs-ek-konto" data-f="konto" maxlength="80" value="${esc(w.konto)}" placeholder="${esc(this._kat(w.kategorie).konto || "Haupt/Unter")}"></label>
           <label><span>Packungsgröße</span><input type="text" inputmode="decimal" data-f="inhalt" value="${esc(String(w.inhalt ?? "").replace(".", ","))}" placeholder="z. B. 500" maxlength="10"></label>
           <label><span>Einheit der Packung</span><select data-f="inhalt_einheit">${["", "g", "kg", "ml", "l", "stk", "m"].map((e) => `<option value="${e}" ${w.inhalt_einheit === e ? "selected" : ""}>${e ? esc({ stk: "Stück" }[e] || e) : "–"}</option>`).join("")}</select></label>
-          ${haushalt.length ? `<label><span>Immer für</span><select data-f="fuer"><option value="">automatisch (wie der Bon)</option>${haushalt.map((n) => `<option value="${esc(n)}" ${w.fuer === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>` : ""}
+          ${haushalt.length ? `<label><span>Immer für</span><select data-pebs-az data-f="fuer"><option value="">automatisch (wie der Bon)</option>${haushalt.map((n) => `<option value="${esc(n)}" ${w.fuer === n ? "selected" : ""}>${esc(n)}</option>`).join("")}</select></label>` : ""}
         </div>
         <datalist id="pebs-ek-konto">${namen.map((n) => `<option value="${esc(n)}"></option>`).join("")}</datalist>
         <div class="knoepfe"><button class="k haupt" data-aktion="produktSpeichern|${esc(p.id)}"><ha-icon icon="mdi:content-save-outline"></ha-icon>Speichern</button><button class="k" data-aktion="formZu">Abbrechen</button></div>
