@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.17.1";
+  const VERSION = "1.18.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -312,6 +312,17 @@
     .tz .w { font-variant-numeric:tabular-nums; white-space:nowrap; color:var(--secondary-text-color); font-size:.78rem; }
     .tz .p { font-variant-numeric:tabular-nums; font-weight:700; white-space:nowrap; text-align:right; }
     a { color:var(--primary-color); }
+    /* Kleines Fragezeichen am Abschnitt (gleich in allen peBs-Karten mit Abschnitts-Erklärungen) */
+    .hk-knopf { flex: none; align-self: center; width: 40px; height: 40px; margin: -9px -8px -9px auto; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--success-color, #43a047); cursor: pointer; display: inline-grid; place-items: center; font: inherit; vertical-align: middle; }
+    .hk-knopf ha-icon, h2 .hk-knopf ha-icon, h3 .hk-knopf ha-icon, h4 .hk-knopf ha-icon { --mdc-icon-size: 22px; color: var(--success-color, #43a047); }
+    .hk-knopf:hover, .hk-knopf:focus-visible { background: color-mix(in srgb, var(--success-color, #43a047) 18%, transparent); outline: none; }
+    .hk-kopf { display: flex; align-items: center; gap: 6px; }
+    .hk-text { margin: 6px 0 8px; border: 2px solid var(--success-color, #43a047); border-radius: 10px; overflow: hidden; background: color-mix(in srgb, var(--success-color, #43a047) 9%, var(--card-background-color, #fff)); font-weight: 400; text-align: left; }
+    .hk-text[hidden] { display: none; }
+    .hk-inhalt { padding: 8px 12px; font-size: 13px; line-height: 1.45; color: var(--primary-text-color); }
+    .hk-inhalt ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; } .hk-inhalt p { margin: 6px 0 0; } .hk-inhalt b { font-weight: 600; }
+    .hk-zu { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 26px; margin: 0; padding: 2px 12px; border: 0; border-radius: 0; background: var(--success-color, #43a047); color: #fff; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; text-align: left; --mdc-icon-size: 16px; }
+    .hk-zu ha-icon { color: #fff; --mdc-icon-size: 16px; }
     details.pebs-hilfe { border:1px dashed var(--divider-color); border-radius:10px; padding:6px 10px; margin:6px 0 8px; }
     details.pebs-hilfe > summary { cursor:pointer; list-style:none; display:flex; gap:6px; align-items:center; color:var(--primary-color); font-size:.86rem; font-weight:500; }
     details.pebs-hilfe > summary::-webkit-details-marker { display:none; }
@@ -3900,12 +3911,12 @@
         <div class="p ${x.aenderung > 0 ? "plus" : "minus"}">${pct(x.aenderung)}</div></div>`;
       const teurer = t.teurer || [];
       const billiger = t.billiger || [];
-      let html = `<h3 data-anker="teuerung"><ha-icon icon="mdi:trending-up"></ha-icon>Preise gegenüber dem Vorjahr</h3>`;
-      html += this._hilfe("teuerung", "So wird die Teuerung berechnet", [
+      const hk = this._hilfeK("teuerung", "So wird die Teuerung berechnet", [
         "Für jedes Produkt, das du in den letzten 3 Monaten gekauft hast, vergleicht die Karte den Preis mit dem Preis <b>desselben Produkts</b> etwa ein Jahr davor (± 2 Monate) – je kg, Liter oder Stück, Rabatte eingerechnet.",
         "Die <b>persönliche Teuerung</b> gewichtet jedes Produkt mit dem, was du in 12 Monaten dafür ausgegeben hast. Sie steht da, sobald mindestens 5 Produkte vergleichbar sind – also frühestens ein Jahr nach den ersten Kassenzetteln.",
         "Ein anderer Laden zählt mit: Wer die Milch jetzt beim Discounter statt im Supermarkt kauft, sieht das als günstiger.",
       ]);
+      let html = `<h3 data-anker="teuerung"><ha-icon icon="mdi:trending-up"></ha-icon>Preise gegenüber dem Vorjahr${hk.knopf}</h3>${hk.text}`;
       if (!teurer.length && !billiger.length) {
         html += `<div class="leer">Noch kein Preis von vor einem Jahr – das kommt mit der Zeit${t.produkte ? "" : " (oder mit älteren Kassenzetteln aus Paperless)"}.</div>`;
         return html;
@@ -4425,8 +4436,14 @@
               : "verbunden – die Zuordnung kommt mit der nächsten Auswertung der Kontoauszüge"],
       ];
       const fehler = (d.stand?.fehler || []).filter(Boolean);
+      const hk = this._hilfeK("herein", "So kommen Kassenzettel herein", [
+          "<b>Fotografieren oder scannen</b> (z. B. mit der Kamera-App oder einer Scan-App wie Genius Scan) und im <b>peBs Assistenten</b> hochladen – oder als PDF in den Import-Ordner legen. Der Assistent legt sie nach Paperless; Claude liest bei der nächsten Auswertung jeden Artikel.",
+          "<b>eBon</b>: Viele Ketten schicken den Kassenzettel per App oder Mail als PDF (z. B. REWE, Lidl Plus, dm). So ein PDF ist besser lesbar als jedes Foto – einfach weiterleiten bzw. hochladen.",
+          "Lange Bons: am besten flach hinlegen und in Teilen fotografieren – mehrere Fotos werden im Assistenten zu einem Dokument.",
+          "<b>Bar bezahlt</b>: Auch diese Bons zählen in Kategorien, Preisverlauf und Vergleich – nur ohne Buchung.",
+        ]);
       return `<div class="einst">
-        <h4><ha-icon icon="mdi:database-import-outline"></ha-icon>Quellen</h4>
+        <h4><ha-icon icon="mdi:database-import-outline"></ha-icon>Quellen${hk.knopf}</h4>${hk.text}
         ${zeilen.map(([icon, name, text]) => `<div class="zeile"><div class="n"><ha-icon icon="${icon}"></ha-icon>${esc(name)}</div><div class="b"></div><div class="u">${text}</div></div>`).join("")}
         ${fehler.length ? `<div class="fehlertext">${esc(fehler.join(" · "))}</div>` : ""}
         <h4><ha-icon icon="mdi:history"></ha-icon>Ältere Kassenzettel aus Paperless</h4>
@@ -4434,13 +4451,41 @@
         ${n.zeit ? `<div class="klein">Zuletzt ${esc(zeit(n.zeit))}: ${n.fehler ? `<span class="fehlertext">${esc(n.fehler)}</span>` : `${n.gefunden ?? 0} in Paperless, ${n.neu ?? 0} an Claude gegeben${n.rest ? `, ${n.rest} noch übrig` : ""}`}</div>` : ""}
         ${warten ? `<div class="klein"><b>${warten}</b> warten auf Claude.</div>` : ""}
         <div class="knoepfe"><button class="k" data-aktion="nachholen"><ha-icon icon="mdi:history"></ha-icon>Jetzt nachholen</button></div>
-        ${this._hilfe("herein", "So kommen Kassenzettel herein", [
-          "<b>Fotografieren oder scannen</b> (z. B. mit der Kamera-App oder einer Scan-App wie Genius Scan) und im <b>peBs Assistenten</b> hochladen – oder als PDF in den Import-Ordner legen. Der Assistent legt sie nach Paperless; Claude liest bei der nächsten Auswertung jeden Artikel.",
-          "<b>eBon</b>: Viele Ketten schicken den Kassenzettel per App oder Mail als PDF (z. B. REWE, Lidl Plus, dm). So ein PDF ist besser lesbar als jedes Foto – einfach weiterleiten bzw. hochladen.",
-          "Lange Bons: am besten flach hinlegen und in Teilen fotografieren – mehrere Fotos werden im Assistenten zu einem Dokument.",
-          "<b>Bar bezahlt</b>: Auch diese Bons zählen in Kategorien, Preisverlauf und Vergleich – nur ohne Buchung.",
-        ])}
       </div>`;
+    }
+
+    /* Kleines Fragezeichen am Abschnitt (ab 1.18.0, Wunsch des Nutzers vom 31.12.2026, gleich in allen peBs-Karten mit
+       Abschnitts-Erklärungen): Die Erklärung eines einzelnen Abschnitts steht nicht oben hinter dem großen Fragezeichen,
+       sondern hinter einem kleinen grünen Fragezeichen rechts in der Überschrift des Abschnitts. Liefert { knopf, text }:
+       knopf gehört in die Überschrift, text direkt darunter. Tippen öffnet und schließt ohne Neuzeichnen; was offen ist,
+       bleibt beim Neuzeichnen offen (_hkOffen). */
+    _hilfeK(key, titel, punkte, nachsatz = "") {
+      const liste = (punkte || []).filter(Boolean);
+      if (!liste.length && !nachsatz) return { knopf: "", text: "" };
+      if (!this._hkOffen) {
+        this._hkOffen = new Set();
+        (this.shadowRoot || this).addEventListener("click", (ev) => {
+          const b = ev.target && ev.target.closest ? ev.target.closest("[data-hk]") : null;
+          if (!b) return;
+          ev.preventDefault();
+          ev.stopPropagation();
+          const k = b.dataset.hk, auf = !this._hkOffen.has(k), wurzel = this.shadowRoot || this;
+          if (auf) this._hkOffen.add(k); else this._hkOffen.delete(k);
+          wurzel.querySelectorAll(".hk-knopf").forEach((x) => {
+            if (x.dataset.hk !== k) return;
+            x.classList.toggle("an", auf);
+            x.setAttribute("aria-expanded", String(auf));
+            const i = x.querySelector("ha-icon");
+            if (i) i.setAttribute("icon", auf ? "mdi:help-circle" : "mdi:help-circle-outline");
+          });
+          wurzel.querySelectorAll(".hk-text").forEach((x) => { if (x.dataset.hkText === k) x.hidden = !auf; });
+        }, true);
+      }
+      const auf = this._hkOffen.has(String(key));
+      const k = String(key).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+      const knopf = `<button type="button" class="hk-knopf${auf ? " an" : ""}" data-hk="${k}" aria-expanded="${auf}" aria-label="Erklärung: ${titel}" title="Erklärung: ${titel}"><ha-icon icon="${auf ? "mdi:help-circle" : "mdi:help-circle-outline"}"></ha-icon></button>`;
+      const text = `<div class="hk-text" data-hk-text="${k}"${auf ? "" : " hidden"}><div class="hk-inhalt"><ul>${liste.map((p) => `<li>${p}</li>`).join("")}</ul>${nachsatz ? `<p>${nachsatz}</p>` : ""}</div><button type="button" class="hk-zu" data-hk="${k}"><ha-icon icon="mdi:chevron-up"></ha-icon>Zuklappen</button></div>`;
+      return { knopf, text };
     }
 
     _hilfe(key, titel, punkte, nachsatz = "") {
@@ -4463,6 +4508,7 @@
 
     _hilfeAllgemein() {
       return this._hilfe("allgemein", "Wichtig zu wissen", [
+        "<b>Kleines Fragezeichen am Abschnitt (neu in 1.18):</b> Die Erklärung zu einem einzelnen Abschnitt steht jetzt direkt dort – hinter dem kleinen grünen <b>Fragezeichen</b> rechts in seiner Überschrift (bei „Preise gegenüber dem Vorjahr“ und in den Einstellungen bei „Quellen“). Tippen öffnet sie grün umrandet direkt darunter, ein zweiter Tipp oder „Zuklappen“ schließt sie. Das große Fragezeichen über der Karte erklärt weiter die Karte als Ganzes.",
         "<b>Fragezeichen und Zahnrad (neu in 1.17):</b> Alle Erklärungen stehen jetzt hinter dem <b>Fragezeichen</b> rechts über der Karte – immer nur die zu dem, was gerade offen ist, und darunter „Allgemein“. Das <b>Zahnrad</b> daneben öffnet die Einstellungen; dort stehen auch die Schalter „Im Menü mitzählen“. Nur die beiden Zeichen öffnen. Der Bereich geht direkt darunter auf (Erklärungen grün, Einstellungen blau umrandet) und lässt sich oben und unten über die Zeile mit dem Pfeil schließen.",
         "<b>Auf- und Zuklappen (neu in 1.17):</b> Jede aufklappbare Zeile zeigt rechts einen Doppelpfeil und reagiert auf ganzer Breite. Ist sie offen, steht an ihrem Ende die Zeile „Zuklappen“; ein Tipp auf die offene Überschrift schließt sie ebenfalls. Neu in 1.17.1: Aufklappbare Zeilen sind hinterlegt (zugeklappt grau, offen hellgrün bzw. in den Einstellungen hellblau) und schmaler, in den Einstellungen gibt es keine Trennlinien und Leerräume mehr vor den Überschriften, und die Versionsnummer steht rechts in der Kopfzeile neben dem Pfeil.",
         "<b>Jeder Beleg zählt (neu in 1.13):</b> Nicht nur Kassenzettel aus Läden, auch Belege von Restaurant, Imbiss, Tankstelle, Eintritt oder Friseur stehen hier mit allen Zeilen. Dafür gibt es die Kategorien Restaurant &amp; Imbiss, Eintritt &amp; Ausflüge, Tanken &amp; Laden und Dienstleistung &amp; Parken. Im Konto bleibt die Buchung in ihrer Kategorie, es zählt also nichts doppelt. Ältere Belege holt „nachholen“. Lange Bons gehen bis 1000 Zeilen (vorher 200).",
