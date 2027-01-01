@@ -348,3 +348,11 @@ Das Repo ist öffentlich. Seit 6.12.2026 gilt (so für alle peBs-Repos festgeleg
 - Neue Abschnitte mit eigener Erklärung genauso bauen, nicht mit `_hilfe(…)`.
 - Geprüft am 31.12.2026: Baustein für sich im Test-Browser (öffnen, schließen, Neuzeichnen, 40 px Tippfläche), die Karte
   selbst nur mit `node --check` und den Tests – nicht im Bild und nicht im echten Home Assistant.
+
+## Sprung direkt zum Eintrag im peBs Assistenten (ab 1.19.0)
+
+- Vorhaben des Nutzers (31.12.2026/1.1.2027): Fragen stehen nur im Persönlichen Assistenten, ein Tipp in der Karte
+  springt direkt zur Entscheidung (peBs Assistent ab 1.114.0, Parameter `eintrag`). Hier: `_a_belegBearbeiten` gibt bei
+  einem offenen Beleg `eintrag: <Bon-Kennung>` mit (Gruppe `beleg`, Kennung = `b["id"]` wie in `beleg.eintraege`).
+  Die Filter-Chips („Doppelt?“, „Summe prüfen“) und `_a_entscheiden(gruppe)` springen weiter zur Gruppe. Person,
+  Kategorie, „Zählt nicht mit“ bleiben in der Karte (Eintragen/Korrektur).

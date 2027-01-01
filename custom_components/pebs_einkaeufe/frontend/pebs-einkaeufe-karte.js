@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.18.0";
+  const VERSION = "1.19.0";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -4508,6 +4508,7 @@
 
     _hilfeAllgemein() {
       return this._hilfe("allgemein", "Wichtig zu wissen", [
+        "<b>Sprung direkt zum Beleg (neu in 1.19):</b> „Beleg bearbeiten“ an einem Kassenzettel, der noch geprüft werden muss, öffnet im peBs Assistenten unter „Zu entscheiden“ nicht mehr nur die Liste „Einkäufe: Beleg prüfen“, sondern springt zu genau diesem Beleg – er ist dort umrandet. Braucht peBs Assistent ab 1.114. „Für wen war der Einkauf?“, Kategorie und „Zählt nicht mit“ bleiben hier am Kassenzettel – das ist Eintragen und Korrigieren, keine offene Frage.",
         "<b>Kleines Fragezeichen am Abschnitt (neu in 1.18):</b> Die Erklärung zu einem einzelnen Abschnitt steht jetzt direkt dort – hinter dem kleinen grünen <b>Fragezeichen</b> rechts in seiner Überschrift (bei „Preise gegenüber dem Vorjahr“ und in den Einstellungen bei „Quellen“). Tippen öffnet sie grün umrandet direkt darunter, ein zweiter Tipp oder „Zuklappen“ schließt sie. Das große Fragezeichen über der Karte erklärt weiter die Karte als Ganzes.",
         "<b>Fragezeichen und Zahnrad (neu in 1.17):</b> Alle Erklärungen stehen jetzt hinter dem <b>Fragezeichen</b> rechts über der Karte – immer nur die zu dem, was gerade offen ist, und darunter „Allgemein“. Das <b>Zahnrad</b> daneben öffnet die Einstellungen; dort stehen auch die Schalter „Im Menü mitzählen“. Nur die beiden Zeichen öffnen. Der Bereich geht direkt darunter auf (Erklärungen grün, Einstellungen blau umrandet) und lässt sich oben und unten über die Zeile mit dem Pfeil schließen.",
         "<b>Auf- und Zuklappen (neu in 1.17):</b> Jede aufklappbare Zeile zeigt rechts einen Doppelpfeil und reagiert auf ganzer Breite. Ist sie offen, steht an ihrem Ende die Zeile „Zuklappen“; ein Tipp auf die offene Überschrift schließt sie ebenfalls. Neu in 1.17.1: Aufklappbare Zeilen sind hinterlegt (zugeklappt grau, offen hellgrün bzw. in den Einstellungen hellblau) und schmaler, in den Einstellungen gibt es keine Trennlinien und Leerräume mehr vor den Überschriften, und die Versionsnummer steht rechts in der Kopfzeile neben dem Pfeil.",
@@ -4867,7 +4868,7 @@
       const gemeinsam = { zurueck: location.pathname + location.search, zurueckText: "Zurück zu den Einkäufen", herkunft: "Einkäufe" };
       const offen = await window.pebsAssistent?.oeffnen?.(this._hass, zu && b.dok
         ? { ansicht: "dokument", dokument: b.dok, titel: "Beleg bearbeiten", beleg: true, ...gemeinsam }
-        : { ansicht: "entscheiden", ziel: DOMAIN, gruppe: "beleg", ...gemeinsam });
+        : { ansicht: "entscheiden", ziel: DOMAIN, gruppe: "beleg", eintrag: bid, ...gemeinsam }); // ab 1.19.0: direkt zu diesem Beleg
       if (!offen) this._meldung("Der peBs Assistent ist nicht erreichbar.", true);
       else if (zu && !b.dok) this._meldung("Dieser Beleg liegt nur in Paperless – ändern lässt er sich hier am Artikel.", true);
     }
