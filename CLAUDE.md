@@ -356,3 +356,18 @@ Das Repo ist öffentlich. Seit 6.12.2026 gilt (so für alle peBs-Repos festgeleg
   einem offenen Beleg `eintrag: <Bon-Kennung>` mit (Gruppe `beleg`, Kennung = `b["id"]` wie in `beleg.eintraege`).
   Die Filter-Chips („Doppelt?“, „Summe prüfen“) und `_a_entscheiden(gruppe)` springen weiter zur Gruppe. Person,
   Kategorie, „Zählt nicht mit“ bleiben in der Karte (Eintragen/Korrektur).
+
+## Auswahl als helles Feld mit Liste (ab 1.20.0, gemeinsamer Baustein `PebsAuswahl`, Fassung 2)
+
+- Entscheidung des Nutzers (1.1.2027, aus der Liste aller 166 Auswahlfelder): Nur die von ihm genannten Felder bekommen
+  das helle Feld mit Liste wie „Gerätekategorie“ in peBs Geräteverwaltung – hier: Kategorie des Produkts (`data-f="kategorie"`). Alle anderen Auswahlfelder
+  (Filter, Sortierung, Person, Einstellungen, Einheiten …) bleiben normale Auswahlfelder – nicht von selbst umbauen.
+- `PebsAuswahl` (Fassung 2) steht vor „✕ zum Leeren“ und ist in allen Karten mit diesem Baustein gleich – Änderungen
+  überall mitziehen. Eingebunden mit `PebsAuswahl.anbinden(wurzel, "<Auswahl>")` nach `PebsLeeren.anbinden(…)`; welche
+  Felder, steht nur in dieser Auswahl. Das `<select>` bzw. `<input list>` bleibt im HTML, der Baustein blendet es aus
+  und löst beim Wählen `change` (bei Feldern auch `input`) aus.
+- Fassung 2 kann: `<input list="…">` (Vorschläge als Liste, Neues über „Suchen oder neu …“, leeren über die erste
+  Zeile; `data-pebs-aw-neu="aus"` = nur Vorhandenes), `<select data-pebs-aw-neu>` (Neues über das Suchfeld, die neue
+  `<option>` trägt `data-pebs-aw-eigen`; der Wert des Attributs nennt eine Option, die nicht gezeigt wird),
+  `data-pebs-aw-schmal` (nur so breit wie der Text).
+- Geprüft am 1.1.2027: der Baustein allein im Test-Browser (Handybreite); diese Karte nicht im Bild.
