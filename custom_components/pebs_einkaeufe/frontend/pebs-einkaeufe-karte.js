@@ -12,7 +12,7 @@
  */
 (() => {
   const TAG = "pebs-einkaeufe-karte";
-  const VERSION = "1.20.0";
+  const VERSION = "1.20.1";
   if (customElements.get(TAG)) return;
   const DOMAIN = "pebs_einkaeufe";
   const HERKUNFT = "peBs Einkäufe";
@@ -5092,7 +5092,7 @@
         // Paperless-Dokument über den Assistenten (nur für Administratoren), mit kurz gültiger Unterschrift
         const fenster = window.open("", "_blank");
         try {
-          const r = await this._hass.callWS({ type: "auth/sign_path", path: `/api/pebs_assistent/paperless/${encodeURIComponent(b.paperless_id)}`, expires: 120 });
+          const r = await this._hass.callWS({ type: "auth/sign_path", path: `/api/pebs_assistent/paperless/${encodeURIComponent(b.paperless_id)}`, expires: 3600 });
           if (fenster) {
             fenster.opener = null;
             fenster.location.href = r.path;
